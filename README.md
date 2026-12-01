@@ -1,4 +1,4 @@
-<img width="634" height="346" alt="LOGO" src="https://github.com/user-attachments/assets/61971691-0c3f-410f-8e92-2514ec0adc33" />
+<img width="936" height="936" alt="Logo" src="https://github.com/user-attachments/assets/f6f0349d-b594-4a57-bb90-845e4f885593" />
 
 
 
