@@ -1,6 +1,4 @@
-<img width="1024" height="1024" alt="LOGO" src="https://github.com/user-attachments/assets/eb234b4b-4f5d-430b-8ff8-4193aa357f99" />
-
-
+<img width="512" height="512" alt="LOGO" src="https://github.com/user-attachments/assets/752fa719-40e0-4651-9cba-2cf2c8b76470" />
 
 
 Lo script è pensato per la gestione avanzata del motore audio.
