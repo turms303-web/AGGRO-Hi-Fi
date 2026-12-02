@@ -77,3 +77,18 @@ L'applicazione opera esclusivamente a livello utente (senza richiedere privilegi
 --------------------------------------------------------------------------------
 
 Dopo aver salvato le modifiche tramite "Salva Configurazione su File" o aver modificato lo stato del Virtual Sink, utilizza il pulsante "Riavvia PipeWire, Pulse & WirePlumber" nella scheda Salvataggio & Gestione per rendere operative le nuove impostazioni.
+
+___________________________________________________________________________________________________________________
+
+
+<img width="1280" height="800" alt="Schermata_20261202_005619" src="https://github.com/user-attachments/assets/69df8d20-848b-4464-b1fd-d1f7ace71977" />
+
+<img width="1280" height="800" alt="Schermata_20261202_005651" src="https://github.com/user-attachments/assets/ecd08c9f-0f1d-4b20-9023-4f41026accc2" />
+
+<img width="1280" height="800" alt="Schermata_20261202_005716" src="https://github.com/user-attachments/assets/719a38b7-2560-4e9c-9036-a03349db291e" />
+
+<img width="1280" height="800" alt="Schermata_20261202_005739" src="https://github.com/user-attachments/assets/97d19411-9645-4b22-bbbc-90d0a1469621" />
+
+<img width="1280" height="800" alt="Schermata_20261202_005813" src="https://github.com/user-attachments/assets/9ef88a5d-9d9a-4632-bc9f-75c954a037b1" />
+
+<img width="1280" height="800" alt="Schermata_20261202_005827" src="https://github.com/user-attachments/assets/c7758112-d759-4878-9142-afcbfa8c6849" />
