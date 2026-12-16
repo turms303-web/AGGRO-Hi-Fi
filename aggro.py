@@ -38,7 +38,6 @@ def genera_contenuto_virtual_sink(priority_driver="2000"):
             }}
 
             node.props = {{
-                media.class            = "Audio/Sink"
                 object.role            = "output"
                 accessibility.can-mute = true
                 resample.disable       = false
@@ -216,16 +215,15 @@ DETTAGLI_TECNICI = {
 
 
 def genera_contenuto_default():
-    return """# --- 🧬 ⚓ AGGRO DIGITAL 2026: CONFIGURAZIONE INTEGRALE E DEFINITIVA ---
+    return """# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (SENZA LOOPBACK) ---
 # Ottimizzato per: Kubuntu 26.04 LTS | Focus: PCM Puro & SPA 14 + SoXr
-# Stato: Blindatura Tot + Regole Dither Volume Attivo
 
 context.properties = {
     # 1. TIMING E BUFFERING
     default.allowed-formats      = [ "S16LE", "S32LE", "S24LE", "F32LE", "F64LE" ]
     default.clock.rate           = 48000
-    default.clock.allowed-rates  = [ 48000, 96000 ]
-    default.clock.auto-rate      = true
+    default.clock.allowed-rates  = [ 48000 ]
+    default.clock.auto-rate      = false
     default.clock.quantum        = 1024
     default.clock.min-quantum    = 1024
     default.clock.max-quantum    = 4096
@@ -236,7 +234,7 @@ context.properties = {
     # 2. [LUCCHETTO SPA] QUALITÀ GLOBALE
     node.autoconnect             = true
 
-    # --- 🏗️ SEZIONE DEDICATA: DEFAULT SYSTEM PROPERTIES (CON PREFISSO SPA) ---
+    # --- 🏗️ SEZIONE DEDICATA: DEFAULT SYSTEM PROPERTIES ---
     spa.resample.method          = "soxr"
     spa.resample.quality         = 14
     spa.channelmix.quality       = 10
@@ -254,9 +252,10 @@ context.properties = {
     spa.api.alsa.soft-mixer      = false
     spa.device.profile-set       = "analog-stereo"
 
+    spa.resample.soxr.phase-response = 0.0
+    spa.resample.soxr.rolloff        = "small"
 }
 
-# --- 🚀 SEZIONE DEDICATA: DEFAULT STREAM PROPERTIES (SENZA PREFISSO SPA) ---
 stream.properties = {
     resample.method              = "soxr"
     resample.quality             = 14
@@ -274,10 +273,13 @@ stream.properties = {
     stream.dont-remix            = true
     api.alsa.soft-mixer          = false
     device.profile-set           = "analog-stereo"
+
+    resample.soxr.phase-response = 0.0
+    resample.soxr.rolloff        = "small"
 }
 
 context.modules = [
-    { name = libpipewire-module-rtkit args = { nice.level = -15 rt.prio = 85 } }
+    { name = libpipewire-module-rt args = { nice.level = -15 rt.prio = 85 } }
 ]
 
 # --- 🎯 REGOLE DI STREAM: DITHER OTTIMIZZATO PER FLUSSI PROCESSATI ---
@@ -472,6 +474,7 @@ def scrivi_configurazione():
     try:
         selected_resample = resample_var.get()
         selected_quality = quality_spin.get() or "14"
+        channelmix_quality = min(int(selected_quality), 10)
 
         rates = []
         if var_44100.get():
@@ -491,11 +494,16 @@ def scrivi_configurazione():
         if var_384000.get():
             rates.append("384000")
 
-        rates_str = ", ".join(rates) if rates else "48000, 96000"
+        if not rates:
+            rates = ["48000"]
+
+        rates_str = ", ".join(rates)
+        auto_rate_val = "true" if len(rates) > 1 else "false"
+        base_rate = rates[0]
 
         q_val = ent_quantum.get() or "1024"
-        min_q = ent_min_quantum.get() or "512"
-        max_q = ent_max_quantum.get() or "8192"
+        min_q = ent_min_quantum.get() or "1024"
+        max_q = ent_max_quantum.get() or "4096"
         limit_q = ent_limit_quantum.get() or "8192"
 
         res_dis = "false" if var_res_active.get() else "true"
@@ -510,16 +518,15 @@ def scrivi_configurazione():
         d24 = dither_24_var.get()
         d32 = dither_32_var.get()
 
-        config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL 2026: CONFIGURAZIONE INTEGRALE E DEFINITIVA ---
+        config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (SENZA LOOPBACK) ---
 # Ottimizzato per: Kubuntu 26.04 LTS | Focus: PCM Puro & SPA 14 + SoXr
-# Stato: Blindatura Tot + Regole Dither Volume Attivo
 
 context.properties = {{
     # 1. TIMING E BUFFERING
     default.allowed-formats      = [ "S16LE", "S32LE", "S24LE", "F32LE", "F64LE" ]
-    default.clock.rate           = 48000
+    default.clock.rate           = {base_rate}
     default.clock.allowed-rates  = [ {rates_str} ]
-    default.clock.auto-rate      = true
+    default.clock.auto-rate      = {auto_rate_val}
     default.clock.quantum        = {q_val}
     default.clock.min-quantum    = {min_q}
     default.clock.max-quantum    = {max_q}
@@ -530,10 +537,10 @@ context.properties = {{
     # 2. [LUCCHETTO SPA] QUALITÀ GLOBALE
     node.autoconnect             = true
 
-    # --- 🏗️ SEZIONE DEDICATA: DEFAULT SYSTEM PROPERTIES (CON PREFISSO SPA) ---
+    # --- 🏗️ SEZIONE DEDICATA: DEFAULT SYSTEM PROPERTIES ---
     spa.resample.method          = "{selected_resample}"
     spa.resample.quality         = {selected_quality}
-    spa.channelmix.quality       = {selected_quality}
+    spa.channelmix.quality       = {channelmix_quality}
     spa.channelmix.lock-volumes  = true
     spa.channelmix.normalize     = false
     spa.channelmix.mix-lfe       = false
@@ -548,13 +555,14 @@ context.properties = {{
     spa.api.alsa.soft-mixer      = {soft_mixer_val}
     spa.device.profile-set       = "analog-stereo"
 
+    spa.resample.soxr.phase-response = 0.0
+    spa.resample.soxr.rolloff        = "small"
 }}
 
-# --- 🚀 SEZIONE DEDICATA: DEFAULT STREAM PROPERTIES (SENZA PREFISSO SPA) ---
 stream.properties = {{
     resample.method              = "{selected_resample}"
     resample.quality             = {selected_quality}
-    channelmix.quality           = {selected_quality}
+    channelmix.quality           = {channelmix_quality}
     channelmix.lock-volumes      = true
     channelmix.normalize         = false
     channelmix.mix-lfe           = false
@@ -568,10 +576,13 @@ stream.properties = {{
     stream.dont-remix            = {dont_remix_val}
     api.alsa.soft-mixer          = {soft_mixer_val}
     device.profile-set           = "analog-stereo"
+
+    resample.soxr.phase-response = 0.0
+    resample.soxr.rolloff        = "small"
 }}
 
 context.modules = [
-    {{ name = libpipewire-module-rtkit args = {{ nice.level = -15 rt.prio = 85 }} }}
+    {{ name = libpipewire-module-rt args = {{ nice.level = -15 rt.prio = 85 }} }}
 ]
 
 # --- 🎯 REGOLE DI STREAM: DITHER OTTIMIZZATO PER FLUSSI PROCESSATI ---
@@ -821,7 +832,7 @@ f_48 = ttk.LabelFrame(frame_families, text="Quarzo PLL 2: Famiglia 48.0 kHz (Vid
 f_48.pack(side="right", fill="both", expand=True, padx=5)
 
 var_48000 = tk.BooleanVar(value=True)
-var_96000 = tk.BooleanVar(value=True)
+var_96000 = tk.BooleanVar(value=False)
 var_192000 = tk.BooleanVar(value=False)
 var_384000 = tk.BooleanVar(value=False)
 
@@ -1025,6 +1036,81 @@ txt_exp.insert(
 )
 txt_exp.config(state="disabled")
 
+def carica_configurazione_esistente():
+    if not os.path.exists(CONFIG_PATH):
+        return
+    try:
+        with open(CONFIG_PATH, "r") as f:
+            testo = f.read()
+
+        m_method = re.search(r'resample\.method\s*=\s*"([^"]+)"', testo)
+        if m_method and m_method.group(1) in ("soxr", "speex"):
+            resample_var.set(m_method.group(1))
+
+        m_qual = re.search(r'resample\.quality\s*=\s*(\d+)', testo)
+        if m_qual:
+            quality_spin.set(m_qual.group(1))
+
+        m_rates = re.search(r'default\.clock\.allowed-rates\s*=\s*\[([^\]]+)\]', testo)
+        if m_rates:
+            attivi = [r.strip() for r in m_rates.group(1).split(",")]
+            var_44100.set("44100" in attivi)
+            var_88200.set("88200" in attivi)
+            var_176400.set("176400" in attivi)
+            var_352800.set("352800" in attivi)
+            var_48000.set("48000" in attivi)
+            var_96000.set("96000" in attivi)
+            var_192000.set("192000" in attivi)
+            var_384000.set("384000" in attivi)
+
+        for key, entry in [
+            (r'default\.clock\.quantum\s*=\s*(\d+)', ent_quantum),
+            (r'default\.clock\.min-quantum\s*=\s*(\d+)', ent_min_quantum),
+            (r'default\.clock\.max-quantum\s*=\s*(\d+)', ent_max_quantum),
+            (r'default\.clock\.quantum-limit\s*=\s*(\d+)', ent_limit_quantum),
+        ]:
+            m_q = re.search(key, testo)
+            if m_q:
+                entry.delete(0, tk.END)
+                entry.insert(0, m_q.group(1))
+
+        m_soft = re.search(r'api\.alsa\.soft-mixer\s*=\s*(true|false)', testo)
+        if m_soft:
+            var_sys_vol_active.set(m_soft.group(1) == "true")
+
+        m_res = re.search(r'resample\.disable\s*=\s*(true|false)', testo)
+        if m_res:
+            var_res_active.set(m_res.group(1) == "false")
+
+        m_mix = re.search(r'channelmix\.disable\s*=\s*(true|false)', testo)
+        if m_mix:
+            var_mix_active.set(m_mix.group(1) == "false")
+
+        m_up = re.search(r'channelmix\.upmix\s*=\s*(true|false)', testo)
+        if m_up:
+            var_upmix_active.set(m_up.group(1) == "true")
+
+        m_remix = re.search(r'stream\.dont-remix\s*=\s*(true|false)', testo)
+        if m_remix:
+            var_dont_remix_active.set(m_remix.group(1) == "true")
+
+        m_d16 = re.search(r'audio\.format\s*=\s*"S16LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
+        if m_d16 and m_d16.group(1) in dither_choices:
+            dither_16_var.set(m_d16.group(1))
+
+        m_d24 = re.search(r'audio\.format\s*=\s*"S24LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
+        if m_d24 and m_d24.group(1) in dither_choices:
+            dither_24_var.set(m_d24.group(1))
+
+        m_d32 = re.search(r'audio\.format\s*=\s*"S32LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
+        if m_d32 and m_d32.group(1) in dither_choices:
+            dither_32_var.set(m_d32.group(1))
+
+    except Exception as e:
+        print(f"Avviso lettura config esistente: {e}")
+
+carica_configurazione_esistente()
 aggiorna_led_stato()
 
 root.mainloop()
+
