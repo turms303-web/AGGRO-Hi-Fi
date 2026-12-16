@@ -41,6 +41,7 @@ def genera_contenuto_virtual_sink(priority_driver="2000"):
                 object.role            = "output"
                 accessibility.can-mute = true
                 resample.disable       = false
+                priority.session       = {priority_driver}
             }}
         }}
     }}
@@ -406,7 +407,20 @@ def assicura_parametri_virtual_sink(contenuto, priority_driver):
             f"audio.position         = [ FL FR ]\n\n            # 1. SENZA SCHEDA AUDIO: il Virtual Sink DEVE essere il clock master attivo\n            priority.driver        = {priority_driver}\n            node.passive           = false",
         )
 
+    if re.search(r"priority\.session\s*=\s*\d+", testo):
+        testo = re.sub(
+            r"priority\.session\s*=\s*\d+",
+            f"priority.session       = {priority_driver}",
+            testo,
+        )
+    else:
+        testo = testo.replace(
+            "resample.disable       = false",
+            f"resample.disable       = false\n                priority.session       = {priority_driver}",
+        )
+
     if re.search(r"node\.passive\s*=\s*(true|false)", testo):
+
         testo = re.sub(
             r"node\.passive\s*=\s*(true|false)",
             "node.passive           = false",
