@@ -1,4 +1,5 @@
-<img width="374" height="374" alt="Logo1" src="https://github.com/user-attachments/assets/804c8869-969e-4586-9e66-11ca4c9bc054" />
+<img width="150" height="150" alt="AGGRO-HI-FI" src="https://github.com/user-attachments/assets/29da9a7b-c5d1-4feb-aecc-f147346352c0" />
+
 
 # ⚓ Aggro Fortezza - Audio Control Center
 
