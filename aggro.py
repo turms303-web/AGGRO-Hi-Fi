@@ -211,8 +211,35 @@ DETTAGLI_TECNICI = {
         "  • Virtual Sink (priority.driver = 2000): forza AGGRO.VirtualSink come clock master attivo del grafo.\n"
         "  • Scheda Audio Interna (priority.driver = 100): abbassa la priorità del Virtual Sink lasciando che la scheda audio interna funga da clock master."
     ),
+    "soxr.phase-response": (
+        "• Risposta di Fase SoXr (resample.soxr.phase-response):\n"
+        "Parametro continuo (da 0.0 a 100.0) che controlla la simmetria temporale dei filtri FIR del ricampionatore libsoxr, "
+        "bilanciando il rapporto tra pre-ringing (eco prima del transiente) e post-ringing (coda dopo il transiente).\n"
+        "- 0.0 — Fase Minima (es. Meridian Apodizing / Ayre Listen / AKM 'Short Delay'):\n"
+        "  Azzera completamente il pre-ringing (innaturale in acustica, dove un suono non può precedere l'impatto). "
+        "Tutta l'energia viene spostata nel post-ringing, restituendo attacchi percussivi e transienti più naturali e scolpiti, "
+        "al prezzo di una lieve rotazione di fase alle altissime frequenze.\n"
+        "- 25.0 — Fase Intermedia (es. Chord WTA / Filtri Ibridi):\n"
+        "  Compromesso psicoacustico che riduce al minimo il pre-ringing preservando un'elevata coerenza di fase nella banda udibile.\n"
+        "- 50.0 — Fase Lineare (es. ESS Sabre 'Linear Phase' / Standard Studio):\n"
+        "  Simmetria temporale perfetta (pre-ringing e post-ringing identici) e zero rotazione di fase su tutto lo spettro. "
+        "Massimizza la precisione dell'immagine stereo e la fedeltà timbrica strumentale, ma può ammorbidire leggermente i transienti rapidi."
+    ),
+    "soxr.rolloff": (
+        "• Pendenza del Filtro / Rolloff SoXr (resample.soxr.rolloff):\n"
+        "Definisce la ripidezza della banda di transizione del filtro antialiasing in prossimità della frequenza di Nyquist "
+        "(es. 22.05 kHz per tracce CD) e l'ampiezza dell'ondulazione (ripple) in banda passante:\n"
+        "- small — Pendenza Standard / Sharp (< 0.01 dB ripple):\n"
+        "  Analogo ai filtri 'Sharp Roll-off' dei DAC ESS Sabre e Burr-Brown. Mantiene la risposta piatta fino a ridosso "
+        "della soglia di Nyquist tagliando bruscamente subito dopo; massimizza la reiezione dell'aliasing.\n"
+        "- medium — Pendenza Morbida / Slow (< 0.1 dB ripple):\n"
+        "  Analogo ai filtri 'Slow Roll-off' o 'Natural' di AKM (Velvet Sound) e Sony. Inizia un'attenuazione dolce già verso i 18-20 kHz "
+        "per accorciare la risposta all'impulso (minor ringing temporale), offrendo una resa percepita come più analogica e rilassata.\n"
+        "- none — Banda Piatta Estesa (Brickwall Estremo):\n"
+        "  Analogo agli oversampler digitali di riferimento (HQPlayer sinc / Weiss). Spinge la linearità fino all'ultimo Hertz utile "
+        "prima di Nyquist impiegando filtri FIR lunghissimi per evitare qualsiasi perdita sulle armoniche superiori."
+    ),
 }
-
 
 def genera_contenuto_default():
     return """# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (SENZA LOOPBACK) ---
@@ -518,6 +545,12 @@ def scrivi_configurazione():
         d24 = dither_24_var.get()
         d32 = dither_32_var.get()
 
+        # Parametri avanzati SoXr
+        soxr_phase = soxr_phase_spin.get().strip() or "0.0"
+        if "." not in soxr_phase:
+            soxr_phase = f"{soxr_phase}.0"
+        soxr_rolloff = soxr_rolloff_var.get() or "small"
+
         config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (SENZA LOOPBACK) ---
 # Ottimizzato per: Kubuntu 26.04 LTS | Focus: PCM Puro & SPA 14 + SoXr
 
@@ -555,8 +588,8 @@ context.properties = {{
     spa.api.alsa.soft-mixer      = {soft_mixer_val}
     spa.device.profile-set       = "analog-stereo"
 
-    spa.resample.soxr.phase-response = 0.0
-    spa.resample.soxr.rolloff        = "small"
+    spa.resample.soxr.phase-response = {soxr_phase}
+    spa.resample.soxr.rolloff        = "{soxr_rolloff}"
 }}
 
 stream.properties = {{
@@ -577,8 +610,8 @@ stream.properties = {{
     api.alsa.soft-mixer          = {soft_mixer_val}
     device.profile-set           = "analog-stereo"
 
-    resample.soxr.phase-response = 0.0
-    resample.soxr.rolloff        = "small"
+    resample.soxr.phase-response = {soxr_phase}
+    resample.soxr.rolloff        = "{soxr_rolloff}"
 }}
 
 context.modules = [
@@ -690,9 +723,13 @@ def aggiorna_led_stato():
     if resample_var.get() == "soxr":
         canvas_soxr.itemconfig(led_soxr, fill="#00FF00")
         canvas_speex.itemconfig(led_speex, fill="#555555")
+        soxr_phase_spin.config(state="normal")
+        soxr_rolloff_cb.config(state="readonly")
     else:
         canvas_soxr.itemconfig(led_soxr, fill="#555555")
         canvas_speex.itemconfig(led_speex, fill="#00FF00")
+        soxr_phase_spin.config(state="disabled")
+        soxr_rolloff_cb.config(state="disabled")
 
     canvas_vol.itemconfig(led_vol, fill="#00FF00" if var_sys_vol_active.get() else "#555555")
     canvas_res.itemconfig(led_res, fill="#00FF00" if var_res_active.get() else "#555555")
@@ -785,6 +822,45 @@ quality_spin = ttk.Spinbox(frame_quality_sub, from_=5, to=14, width=5)
 quality_spin.set(14)
 quality_spin.pack(side="left", padx=5)
 quality_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.quality"))
+
+frame_soxr_adv = ttk.LabelFrame(tab_spa, text="Parametri Avanzati SoXr (phase-response & rolloff)")
+frame_soxr_adv.pack(fill="x", padx=10, pady=5)
+
+f_soxr_phase = ttk.Frame(frame_soxr_adv)
+f_soxr_phase.pack(fill="x", padx=10, pady=3)
+lbl_soxr_phase = ttk.Label(f_soxr_phase, text="Risposta di Fase (0.0 = Minima | 25.0 = Intermedia | 50.0 = Lineare):")
+lbl_soxr_phase.pack(side="left", padx=5)
+
+soxr_phase_spin = ttk.Spinbox(
+    f_soxr_phase,
+    from_=0.0,
+    to=100.0,
+    increment=5.0,
+    format="%.1f",
+    width=6,
+    command=lambda: aggiorna_testo_spiegazione("soxr.phase-response"),
+)
+soxr_phase_spin.set("0.0")
+soxr_phase_spin.pack(side="left", padx=5)
+soxr_phase_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("soxr.phase-response"))
+
+f_soxr_rolloff = ttk.Frame(frame_soxr_adv)
+f_soxr_rolloff.pack(fill="x", padx=10, pady=3)
+lbl_soxr_rolloff = ttk.Label(f_soxr_rolloff, text="Pendenza Filtro / Rolloff (small = Sharp | medium = Slow | none = Brickwall):")
+lbl_soxr_rolloff.pack(side="left", padx=5)
+
+soxr_rolloff_choices = ["small", "medium", "none"]
+soxr_rolloff_var = tk.StringVar(value="small")
+soxr_rolloff_cb = ttk.Combobox(
+    f_soxr_rolloff,
+    textvariable=soxr_rolloff_var,
+    values=soxr_rolloff_choices,
+    state="readonly",
+    width=12,
+)
+soxr_rolloff_cb.pack(side="left", padx=5)
+soxr_rolloff_cb.bind("<<ComboboxSelected>>", lambda e: aggiorna_testo_spiegazione("soxr.rolloff"))
+soxr_rolloff_cb.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("soxr.rolloff"))
 
 frame_vol = ttk.LabelFrame(tab_spa, text="Controllo Soft Mixer e Volume di Sistema")
 frame_vol.pack(fill="x", padx=10, pady=5)
@@ -1051,7 +1127,19 @@ def carica_configurazione_esistente():
         if m_qual:
             quality_spin.set(m_qual.group(1))
 
+        m_phase = re.search(r'resample\.soxr\.phase-response\s*=\s*([0-9]+(?:\.[0-9]+)?)', testo)
+        if m_phase:
+            val_phase = m_phase.group(1)
+            if "." not in val_phase:
+                val_phase = f"{val_phase}.0"
+            soxr_phase_spin.set(val_phase)
+
+        m_rolloff = re.search(r'resample\.soxr\.rolloff\s*=\s*"([^"]+)"', testo)
+        if m_rolloff and m_rolloff.group(1) in soxr_rolloff_choices:
+            soxr_rolloff_var.set(m_rolloff.group(1))
+
         m_rates = re.search(r'default\.clock\.allowed-rates\s*=\s*\[([^\]]+)\]', testo)
+
         if m_rates:
             attivi = [r.strip() for r in m_rates.group(1).split(",")]
             var_44100.set("44100" in attivi)
