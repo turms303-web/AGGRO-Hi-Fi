@@ -1,53 +1,53 @@
-<img width="150" height="150" alt="AGGRO-HI-FI" src="https://github.com/user-attachments/assets/a55c8258-7f20-4ce9-b246-b1afa2bb2f59" />
-
-
-# ⚓ Aggro Fortezza - Audio Control Center
+# ⚓ Aggro Fortezza - Audio Control Center (SPA Reale)
 
 **Aggro Fortezza** è un pannello di controllo grafico avanzato (GUI) sviluppato in Python/Tkinter per la gestione granulare e bit-perfect del server audio **PipeWire** su sistemi Linux (ottimizzato per **Kubuntu 26.04 LTS**).
 
-Il progetto nasce con l'obiettivo di offrire un'interfaccia intuitiva per configurare parametri complessi di ricampionamento, gestione dei clock hardware, buffering, dithering e sink virtuali senza dover modificare manualmente i file di configurazione `.conf`.
+Il progetto utilizza esclusivamente **parametri reali e nativi supportati dal motore SPA (Simple Plugin API) di PipeWire**, offrendo un'interfaccia intuitiva per configurare il filtro FIR di ricampionamento, i clock hardware, il buffering, i client JACK, il dithering e i sink virtuali, mantenendo sincronizzati automaticamente i file di configurazione per server, client, PulseAudio e JACK.
 
 ---
 
 ## ✨ Caratteristiche Principali
 
-* **Gestione Motore di Ricampionamento (SPA & Stream):**
-  * Scelta diretta tra **SoX Resampler (`soxr`)** ad altissima precisione (64-bit float, filtri FIR polifase ad altissima densità) e **Speex (`speex`)**.
-  * Regolazione dinamica del livello di qualità (`resample.quality`) da `5` a `14`.
-  * **Parametri Avanzati SoXr (`phase-response` & `rolloff`):**
-    * **Risposta di Fase (`resample.soxr.phase-response`):** Regolazione fine da `0.0` (Fase Minima / Zero Pre-ringing, stile *Meridian / Ayre / AKM Short Delay*) a `25.0` (Fase Intermedia, stile *Chord WTA*) fino a `50.0` (Fase Lineare, stile *ESS Sabre Linear Phase*).
-    * **Pendenza del Filtro (`resample.soxr.rolloff`):** Scelta tra `small` (pendenza standard *Sharp*, stile *ESS Sabre / Burr-Brown*), `medium` (transizione dolce *Slow*, stile *AKM Velvet Sound / Sony*) e `none` (banda passante piatta estesa fino a Nyquist, stile *HQPlayer sinc / Weiss*).
-* **Opzioni Bit-Perfect e Minimo Intervento:**
-  * Controllo rapido per abilitare/disabilitare il soft mixer ALSA (`api.alsa.soft-mixer`), il resampler, il channel mixer, l'upmixing stereo e il rimappaggio automatico dei flussi (`stream.dont-remix`).
+* **Motore Nativo SPA & Controllo Filtro FIR (Controllo Ringing):**
+  * Regolazione dinamica del livello di qualità del resampler nativo SPA (`resample.quality` da `0` a `14`, default `4`).
+  * **Funzione Finestra (`resample.window`):** Scelta tra `exp` (esponenziale bilanciata), `blackman` (lobi laterali attenuati) e `kaiser` (parametrica ad alte prestazioni).
+  * **Frequenza di Taglio / Roll-off (`resample.cutoff`):** Controllo fine da `0.50` a `1.00` rispetto alla frequenza di Nyquist per bilanciare estensione spettrale e riduzione del *pre/post-ringing* sui transienti.
+  * **Lunghezza Filtro / Taps (`resample.n-taps`):** Impostazione manuale del numero di coefficienti del filtro FIR polifase (`0` = calcolo automatico in base alla qualità, fino a `2048`).
+* **Controllo Percorso Segnale & Minimo Intervento (Bit-Perfect):**
+  * Bypass totale del resampler (`resample.disable`) quando la frequenza del flusso coincide con una di quelle abilitate nel clock master.
+  * Bypass integrale della matrice di mixaggio canali (`channelmix.disable`) e blocco dell'upmixing stereo (`channelmix.upmix`).
+  * Blocco del volume unitario su channelmix e nodi monitor (`channelmix.lock-volume` e `monitor.channel-volumes`).
 * **Gestione Quarzi PLL & Frequenze di Campionamento:**
   * Selezione granulare delle frequenze supportate (`default.clock.allowed-rates`) suddivise per famiglia di oscillatore:
-    * **Famiglia 44.1 kHz:** `44100`, `88200`, `176400`, `352800` Hz (DXD).
-    * **Famiglia 48.0 kHz:** `48000`, `96000`, `192000`, `384000` Hz.
-* **Controllo Dinamico Quantum & Buffer:**
-  * Personalizzazione completa di `default.clock.quantum`, `min-quantum`, `max-quantum` e `quantum-limit` per bilanciare latenza e stabilità contro gli *xruns*.
+    * **Quarzo PLL 1 (Famiglia 44.1 kHz):** `44100`, `88200`, `176400`, `352800` Hz (DXD).
+    * **Quarzo PLL 2 (Famiglia 48.0 kHz):** `48000`, `96000`, `192000`, `384000` Hz.
+* **Controllo Dinamico Quantum, Buffer & Client JACK:**
+  * Personalizzazione completa di `default.clock.quantum`, `min-quantum`, `max-quantum` e `quantum-limit` con pulsante di ripristino rapido dei valori base.
+  * **Integrazione Client JACK (`jack.conf.d`):** Generazione dedicata per applicazioni JACK/pw-jack (es. **BUTT**, DAW, sintetizzatori) con allineamento automatico di `node.latency` (`quantum/rate`), priorità real-time (`rt.prio = 85`), blocco del quantum (`node.lock-quantum`) e gestione autoconnessione (`jack.self-connect-mode`).
 * **Configurazione Avanzata del Dithering:**
-  * Regole `stream.rules` dedicate per applicare algoritmi di dithering (`none`, `rectangular`, `triangular`, `triangular-hf`, `wannamaker3`, `shaped5`) in base alla profondità di bit del flusso (`16-bit`, `24-bit`, `32/64-bit`).
+  * Regole `stream.rules` dedicate per applicare algoritmi di dithering (`none`, `rectangular`, `triangular`, `triangular-hf`, `wannamaker3`, `shaped5`) in base alla profondità di bit del flusso: **16-bit** (`S16LE`), **24-bit** (`S24LE` / `S24_32LE`) e **32-bit / Float** (`S32LE` / `F32LE`).
 * **⚓ AGGRO: Virtual Sink & Master Clock:**
-  * Creazione, attivazione (`10-virtual-sink.conf`) e disattivazione (`10-virtual-sink.disable`) con un clic di un sink audio virtuale stereo (`AGGRO.VirtualSink`).
+  * Creazione, attivazione (`10-virtual-sink.conf`) e disattivazione (`10-virtual-sink.disable`) con un clic di un sink audio virtuale stereo sempre attivo (`AGGRO.VirtualSink` con `node.passive = false` e `mode = dsp`).
   * Selezione della priorità del driver (`priority.driver`) per decidere se usare il Virtual Sink (`2000`) o la scheda audio interna (`100`) come **Master Clock** del grafo audio.
 * **Enciclopedia Tecnica Integrata:**
-  * Riquadro informativo dinamico che spiega nel dettaglio il funzionamento matematico e architettonico di ogni singola opzione selezionata, includendo confronti con le topologie dei principali marchi Hi-Fi.
-* **Backup & Riavvio Rapido dei Servizi:**
-  * Generazione automatica di file di backup (`.bak`), ripristino istantaneo e riavvio diretto dei demoni utente (`pipewire`, `pipewire-pulse`, `wireplumber`) tramite `systemd`.
+  * Riquadro informativo dinamico condiviso che illustra nel dettaglio il funzionamento dei parametri reali di PipeWire SPA per ogni singola opzione selezionata.
+* **Sincronizzazione 4 Percorsi, Backup & Rimozione Pulita:**
+  * Sincronizzazione automatica tramite link simbolici per **Server**, **Client** e **PulseAudio**, più file dedicato per **JACK**.
+  * Backup automatico (`.bak`), ripristino completo, rimozione pulita di tutti i file/link generati e riavvio diretto dei servizi utente (`pipewire`, `pipewire-pulse`, `wireplumber`).
 
 ---
 
 ## 🛠️ Requisiti di Sistema
 
-* **Sistema Operativo:** Linux con **PipeWire** e **WirePlumber** (testato su Kubuntu 26.04 LTS).
+* **Sistema Operativo:** Linux con **PipeWire** e **WirePlumber** (ottimizzato per Kubuntu 26.04 LTS).
 * **Python:** Python 3.8 o superiore.
-* **Librerie Python:** `tkinter` (solitamente inclusa nell'installazione standard o installabile tramite gestore pacchetti).
-* **Librerie Audio:** `libsoxr` (per il supporto al ricampionamento SoX in PipeWire) e `rtkit` (per lo scheduling real-time).
+* **Librerie Python:** `tkinter` (inclusa nell'installazione standard o installabile tramite gestore pacchetti).
+* **Servizi Audio:** `pipewire`, `pipewire-pulse`, `wireplumber` e `rtkit` (per lo scheduling real-time).
 
 ### Installazione dipendenze su Ubuntu / Kubuntu / Debian
 ```bash
 sudo apt update
-sudo apt install python3 python3-tk pipewire wireplumber libsoxr0 rtkit
+sudo apt install python3 python3-tk pipewire pipewire-pulse wireplumber rtkit
 ```
 
 ---
@@ -64,41 +64,44 @@ sudo apt install python3 python3-tk pipewire wireplumber libsoxr0 rtkit
    ```bash
    python3 nome_del_tuo_script.py
    ```
-   *(Non sono richiesti privilegi di `root`: il programma opera esclusivamente nella directory utente `~/.config/pipewire/pipewire.conf.d/`).*
+   *(Non sono richiesti privilegi di `root`: il programma opera esclusivamente nelle directory utente sotto `~/.config/pipewire/`).*
 
 ---
 
 ## 📂 Struttura dei File Gestiti
 
-Al primo avvio, **Aggro Fortezza** verifica e inizializza automaticamente i seguenti file nella cartella `~/.config/pipewire/pipewire.conf.d/`:
+Al primo avvio e al salvataggio, **Aggro Fortezza** gestisce e sincronizza automaticamente i seguenti percorsi sotto `~/.config/pipewire/`:
 
-| File | Descrizione |
+| Percorso | Descrizione |
 | :--- | :--- |
-| `99-aggro-fortezza.conf` | File di configurazione principale generato dall'interfaccia (proprietà `context.properties`, `stream.properties`, moduli RT e `stream.rules`). |
-| `99-aggro-fortezza.conf.bak` | Copia di sicurezza della configurazione base, utilizzabile per il ripristino d'emergenza. |
-| `10-virtual-sink.conf` | Definizione del nodo virtuale `AGGRO.VirtualSink` (`support.null-audio-sink`) quando attivo. |
-| `10-virtual-sink.disable` | File del sink virtuale rinominato quando disattivato (ignorato da PipeWire). |
+| `pipewire.conf.d/99-aggro-fortezza.conf` | File di configurazione principale del server (`context.properties`, `stream.properties`, moduli RT e `stream.rules`). |
+| `client.conf.d/99-aggro-fortezza.conf` | Link simbolico sincronizzato automaticamente per i client nativi PipeWire. |
+| `pipewire-pulse.conf.d/99-aggro-fortezza.conf` | Link simbolico sincronizzato automaticamente per il layer di compatibilità PulseAudio. |
+| `jack.conf.d/99-aggro-fortezza.conf` | Configurazione dedicata ai client JACK (`jack.properties`, `node.latency`, `node.lock-quantum`, `jack.self-connect-mode`). |
+| `pipewire.conf.d/99-aggro-fortezza.conf.bak` | Copia di sicurezza della configurazione base, utilizzabile per il ripristino d'emergenza. |
+| `pipewire.conf.d/10-virtual-sink.conf` | Definizione del nodo virtuale `AGGRO.VirtualSink` (`support.null-audio-sink`) quando attivo. |
+| `pipewire.conf.d/10-virtual-sink.disable` | File del sink virtuale rinominato quando disattivato (ignorato da PipeWire). |
 
 ---
 
 ## 🖥️ Panoramica dell'Interfaccia
 
-L'applicazione è organizzata in **6 schede principali** più un pannello inferiore fisso di documentazione:
+L'applicazione è organizzata in **6 schede principali** più un pannello inferiore fisso di documentazione tecnica:
 
-1. **SPA, Resample & Volume:** Configurazione del motore (`soxr`/`speex`), qualità (`5-14`), parametri avanzati SoXr (`phase-response` e `rolloff`), controllo soft-mixer ALSA e bypass DSP.
-2. **Clock & Famiglie Rate:** Abilitazione delle frequenze native per i quarzi a 44.1 kHz e 48 kHz.
-3. **Clock Quantum:** Impostazione dei valori di buffering (`quantum`, `min`, `max`, `limit`).
-4. **Gestione Dither:** Selezione dell'algoritmo di dithering per flussi a 16, 24 e 32/64 bit.
-5. **⚓ AGGRO: Virtual Sink:** Attivazione del sink virtuale e scelta del Master Clock (`priority.driver`).
-6. **Salvataggio & Gestione:** Scrittura su disco, ripristino dal backup e riavvio dei servizi audio (`systemctl --user restart pipewire pipewire-pulse wireplumber`).
+1. **SPA, Resample & Channelmix:** Configurazione del resampler nativo SPA (`quality`, `window`, `cutoff`, `n-taps`) e opzioni di bypass bit-perfect (`resample.disable`, `channelmix.disable`, `channelmix.lock-volume`, `channelmix.upmix`).
+2. **Clock & Famiglie Rate:** Abilitazione delle frequenze native per i quarzi a 44.1 kHz e 48.0 kHz.
+3. **Clock Quantum:** Impostazione dei parametri di buffering (`quantum`, `min`, `max`, `limit`) e configurazione dei client **JACK** (`jack.conf.d`).
+4. **Gestione Dither:** Selezione dell'algoritmo di dithering (`dither.method`) per flussi a 16-bit (`S16LE`), 24-bit (`S24LE`/`S24_32LE`) e 32-bit/Float (`S32LE`/`F32LE`).
+5. **⚓ AGGRO: Virtual Sink:** Attivazione/disattivazione del sink virtuale e scelta del Master Clock (`priority.driver`).
+6. **Salvataggio & Gestione:** Scrittura sincronizzata su disco (3 link + JACK), ripristino dal backup, rimozione completa dei file e riavvio dei motori audio (`systemctl --user restart pipewire pipewire-pulse wireplumber`).
 
 ---
 
 ## ⚠️ Note Tecniche e Avvertenze
 
-* **Priorità Real-Time (`rtkit`):** La configurazione imposta `nice.level = -15` e `rt.prio = 85` per il modulo `libpipewire-module-rt`. Assicurati che il tuo utente sia autorizzato a richiedere priorità real-time tramite `rtkit-daemon`.
-* **Qualità SoXr a 14 & Rolloff `none`:** L'impostazione `resample.quality = 14` combinata con `rolloff = "none"` utilizza calcoli in virgola mobile a doppia precisione (64-bit) con filtri FIR estremamente lunghi. Su CPU datate potrebbe aumentare sensibilmente il carico durante la riproduzione di flussi ricampionati.
-* **Applicazione delle modifiche:** Dopo aver cliccato su **"Salva Configurazione su File"**, è sempre necessario cliccare su **"Riavvia PipeWire, Pulse & WirePlumber"** affinché le nuove direttive vengano caricate dal server audio.
+* **Priorità Real-Time (`rtkit`):** La configurazione imposta `nice.level = -15` e `rt.prio = 85` per il modulo `libpipewire-module-rt` e per i client JACK. Assicurati che il tuo utente sia autorizzato a richiedere priorità real-time tramite `rtkit-daemon`.
+* **Parametri FIR Spinti (`quality = 14` & `cutoff` vicino a `1.0`):** L'uso di `resample.quality = 14` con `resample.cutoff` elevato genera filtri FIR molto lunghi. Oltre a richiedere più risorse CPU, un taglio molto ripido a ridosso di Nyquist può aumentare il *pre/post-ringing* simmetrico sui transienti acuti; riduci `resample.cutoff` (es. `0.85 - 0.90`) o `resample.n-taps` se preferisci una risposta all'impulso più corta.
+* **Applicazione delle modifiche:** Dopo aver salvato la configurazione, clicca su **"Riavvia PipeWire, Pulse & WirePlumber"** per applicare le modifiche al server. I client **JACK** già in esecuzione (come **BUTT**) devono essere chiusi e riaperti per rileggere `jack.conf.d`.
 
 ---
 

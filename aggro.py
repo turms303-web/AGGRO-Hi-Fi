@@ -14,6 +14,8 @@ CONFIG_FILENAME = "99-aggro-fortezza.conf"
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILENAME)
 CLIENT_LINK_PATH = os.path.join(CLIENT_DIR, CONFIG_FILENAME)
 PULSE_LINK_PATH = os.path.join(PULSE_DIR, CONFIG_FILENAME)
+JACK_DIR = os.path.join(BASE_PW_DIR, "jack.conf.d")
+JACK_CONFIG_PATH = os.path.join(JACK_DIR, CONFIG_FILENAME)
 BACKUP_PATH = os.path.join(CONFIG_DIR, "99-aggro-fortezza.conf.bak")
 
 # Percorsi per ⚓ AGGRO: Virtual Sink
@@ -71,7 +73,22 @@ def genera_contenuto_virtual_sink(priority_driver="2000"):
 """
 
 
+def genera_contenuto_jack(q_val="1024", base_rate="48000", lock_quantum=True, self_connect="allow"):
+    lock_str = "true" if lock_quantum else "false"
+    return f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE CLIENT JACK (es. BUTT / DAW) ---
+jack.properties = {{
+    rt.prio                = 85
+    node.latency           = {q_val}/{base_rate}
+    node.lock-quantum      = {lock_str}
+    jack.show-monitor      = true
+    jack.show-midi         = true
+    jack.self-connect-mode = {self_connect}
+}}
+"""
+
+
 # Dizionario dei dettagli tecnici reale (solo chiavi supportate da PipeWire SPA)
+
 DETTAGLI_TECNICI = {
     "resample.quality": (
         "• Qualità del Ricampionamento SPA (resample.quality, da 0 a 14):\n"
@@ -161,6 +178,17 @@ DETTAGLI_TECNICI = {
         "- Selezione Master Clock (priority.driver):\n"
         "  • Virtual Sink (2000): forza AGGRO.VirtualSink come clock master attivo del grafo.\n"
         "  • Scheda Audio Interna (100): lascia che la scheda audio hardware funga da clock master."
+    ),
+    "jack": (
+        "• Configurazione Client JACK (jack.conf.d / jack.properties):\n"
+        "Applicata alle applicazioni che comunicano con PipeWire tramite pw-jack o le librerie pipewire-jack "
+        "(es. BUTT streamer, DAW, sintetizzatori).\n"
+        "- node.latency: imposta buffer/frequenza (es. 1024/48000) allineati a Quantum e Rate.\n"
+        "- node.lock-quantum: se true, blocca il quantum durante la sessione evitando scatti o xrun.\n"
+        "- rt.prio: priorità real-time del thread JACK (85, allineata a libpipewire-module-rt).\n"
+        "- jack.self-connect-mode: controlla l'autoconnessione delle porte (allow, fail-external, "
+        "ignore-external, fail-all, ignore-all).\n"
+        "Nota: i client JACK già avviati (come BUTT) vanno chiusi e riaperti per leggere le modifiche."
     ),
 }
 
@@ -358,23 +386,31 @@ def imposta_stato_virtual_sink(attivo, mostra_avviso=True):
 def ripristina_da_backup():
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
-        if os.path.exists(BACKUP_PATH):
+        os.makedirs(JACK_DIR, exist_ok=True)
+        backup_trovato = os.path.exists(BACKUP_PATH)
+        if backup_trovato:
             with open(BACKUP_PATH, "r") as f:
-                contenuto_backup = f.read()
-            with open(CONFIG_PATH, "w") as f:
-                f.write(contenuto_backup)
-            sincronizza_links()
-            carica_configurazione_esistente()
-            aggiorna_led_stato()
-            messagebox.showinfo("Ripristino", "Configurazione e 3 link ripristinati dal backup!")
+                contenuto = f.read()
         else:
-            contenuto_base = genera_contenuto_default()
-            with open(CONFIG_PATH, "w") as f:
-                f.write(contenuto_base)
-            sincronizza_links()
-            carica_configurazione_esistente()
-            aggiorna_led_stato()
-            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerato file di base e 3 link.")
+            contenuto = genera_contenuto_default()
+
+        with open(CONFIG_PATH, "w") as f:
+            f.write(contenuto)
+        sincronizza_links()
+
+        m_q = re.search(r"default\.clock\.quantum\s*=\s*(\d+)", contenuto)
+        m_r = re.search(r"default\.clock\.rate\s*=\s*(\d+)", contenuto)
+        q_ripr = m_q.group(1) if m_q else "1024"
+        r_ripr = m_r.group(1) if m_r else "48000"
+        with open(JACK_CONFIG_PATH, "w") as fj:
+            fj.write(genera_contenuto_jack(q_val=q_ripr, base_rate=r_ripr, lock_quantum=True, self_connect="allow"))
+
+        carica_configurazione_esistente()
+        aggiorna_led_stato()
+        if backup_trovato:
+            messagebox.showinfo("Ripristino", "Configurazione, 3 link e file JACK ripristinati dal backup!")
+        else:
+            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerati file di base, 3 link e file JACK.")
     except Exception as e:
         messagebox.showerror("Errore", f"Impossibile ripristinare il file:\n{e}")
 
@@ -382,15 +418,16 @@ def ripristina_da_backup():
 def rimuovi_configurazione():
     if not messagebox.askyesno(
         "Conferma Rimozione",
-        "Vuoi eliminare 99-aggro-fortezza.conf e i relativi collegamenti da tutte e 3 le cartelle PipeWire?",
+        "Vuoi eliminare 99-aggro-fortezza.conf, i relativi collegamenti e la configurazione JACK?",
     ):
         return
     try:
         rimossi = []
-        for percorso in (CONFIG_PATH, CLIENT_LINK_PATH, PULSE_LINK_PATH):
+        for percorso in (CONFIG_PATH, CLIENT_LINK_PATH, PULSE_LINK_PATH, JACK_CONFIG_PATH):
             if os.path.lexists(percorso):
                 os.remove(percorso)
                 rimossi.append(percorso)
+
         aggiorna_stato_files_ui()
         if rimossi:
             messagebox.showinfo("Rimozione Completata", "Rimossi:\n" + "\n".join(rimossi))
@@ -512,14 +549,33 @@ stream.rules = [
         with open(CONFIG_PATH, "w") as f:
             f.write(config_content)
         sincronizza_links()
+
+        if var_jack_active.get():
+            os.makedirs(JACK_DIR, exist_ok=True)
+            jack_content = genera_contenuto_jack(
+                q_val=q_val,
+                base_rate=base_rate,
+                lock_quantum=var_jack_lock_quantum.get(),
+                self_connect=jack_self_connect_var.get() or "allow",
+            )
+            with open(JACK_CONFIG_PATH, "w") as f:
+                f.write(jack_content)
+            stato_jack_msg = f"4. {JACK_CONFIG_PATH}"
+        else:
+            if os.path.lexists(JACK_CONFIG_PATH):
+                os.remove(JACK_CONFIG_PATH)
+            stato_jack_msg = "4. JACK (disattivato / rimosso)"
+
         aggiorna_stato_files_ui()
         messagebox.showinfo(
             "Successo",
             f"Configurazione salvata e sincronizzata automaticamente su:\n"
             f"1. {CONFIG_PATH}\n"
             f"2. {CLIENT_LINK_PATH}\n"
-            f"3. {PULSE_LINK_PATH}",
+            f"3. {PULSE_LINK_PATH}\n"
+            f"{stato_jack_msg}",
         )
+
     except Exception as e:
         messagebox.showerror("Errore", f"Impossibile scrivere il file:\n{e}")
 
@@ -557,12 +613,14 @@ def aggiorna_stato_files_ui():
     s_srv = "ATTIVO" if os.path.exists(CONFIG_PATH) else "ASSENTE"
     s_cli = "LINK OK" if os.path.islink(CLIENT_LINK_PATH) and os.path.exists(CLIENT_LINK_PATH) else "ASSENTE"
     s_pul = "LINK OK" if os.path.islink(PULSE_LINK_PATH) and os.path.exists(PULSE_LINK_PATH) else "ASSENTE"
+    s_jck = "ATTIVO" if os.path.exists(JACK_CONFIG_PATH) else "ASSENTE"
     lbl_info.config(
         text=(
-            f"Stato sincronizzazione 3 percorsi:\n"
+            f"Stato sincronizzazione 4 percorsi:\n"
             f"• Server ({s_srv}): {CONFIG_PATH}\n"
             f"• Client ({s_cli}): {CLIENT_LINK_PATH}\n"
-            f"• Pulse  ({s_pul}): {PULSE_LINK_PATH}"
+            f"• Pulse  ({s_pul}): {PULSE_LINK_PATH}\n"
+            f"• JACK   ({s_jck}): {JACK_CONFIG_PATH}"
         )
     )
 
@@ -612,6 +670,31 @@ def aggiorna_led_stato():
     canvas_96000.itemconfig(led_96000, fill="#00FF00" if var_96000.get() else "#555555")
     canvas_192000.itemconfig(led_192000, fill="#00FF00" if var_192000.get() else "#555555")
     canvas_384000.itemconfig(led_384000, fill="#00FF00" if var_384000.get() else "#555555")
+
+    jack_on = var_jack_active.get()
+    canvas_jack.itemconfig(led_jack, fill="#00FF00" if jack_on else "#555555")
+    canvas_jack_lock.itemconfig(
+        led_jack_lock,
+        fill="#00FF00" if (jack_on and var_jack_lock_quantum.get()) else "#555555",
+    )
+    jack_self_connect_cb.config(state="readonly" if jack_on else "disabled")
+
+    q_preview = ent_quantum.get().strip() or "1024"
+    rate_preview = "48000"
+    for var_r, r_val in (
+        (var_44100, "44100"),
+        (var_88200, "88200"),
+        (var_176400, "176400"),
+        (var_352800, "352800"),
+        (var_48000, "48000"),
+        (var_96000, "96000"),
+        (var_192000, "192000"),
+        (var_384000, "384000"),
+    ):
+        if var_r.get():
+            rate_preview = r_val
+            break
+    lbl_jack_preview.config(text=f"Anteprima: node.latency = {q_preview}/{rate_preview}   |   rt.prio = 85")
 
     aggiorna_stato_virtual_sink_ui()
     aggiorna_stato_files_ui()
@@ -835,7 +918,55 @@ ent_limit_quantum = create_row(frame_q_inputs, "default.clock.quantum-limit:", "
 btn_reset_q = ttk.Button(frame_q_inputs, text="Ripristina Valori Base Quantum", command=reset_quantum)
 btn_reset_q.pack(anchor="e", padx=10, pady=5)
 
+ent_quantum.bind("<KeyRelease>", lambda e: aggiorna_led_stato())
+
+frame_jack = ttk.LabelFrame(tab_quantum, text="Client JACK (jack.conf.d — es. BUTT / DAW)")
+frame_jack.pack(fill="x", padx=10, pady=5)
+
+var_jack_active = tk.BooleanVar(value=os.path.exists(JACK_CONFIG_PATH))
+var_jack_lock_quantum = tk.BooleanVar(value=True)
+
+canvas_jack, led_jack = crea_riga_con_led(
+    frame_jack,
+    "Genera configurazione JACK (jack.conf.d/99-aggro-fortezza.conf)",
+    var_jack_active,
+    None,
+    "jack",
+)
+canvas_jack_lock, led_jack_lock = crea_riga_con_led(
+    frame_jack,
+    "Blocca quantum sui client JACK (node.lock-quantum = true)",
+    var_jack_lock_quantum,
+    None,
+    "jack",
+)
+
+f_jack_mode = ttk.Frame(frame_jack)
+f_jack_mode.pack(fill="x", padx=10, pady=4)
+ttk.Label(f_jack_mode, text="Modalità autoconnessione (jack.self-connect-mode):", width=46).pack(side="left")
+jack_self_connect_choices = ["allow", "fail-external", "ignore-external", "fail-all", "ignore-all"]
+jack_self_connect_var = tk.StringVar(value="allow")
+jack_self_connect_cb = ttk.Combobox(
+    f_jack_mode,
+    textvariable=jack_self_connect_var,
+    values=jack_self_connect_choices,
+    state="readonly",
+    width=18,
+)
+jack_self_connect_cb.pack(side="left", padx=5)
+jack_self_connect_cb.bind("<<ComboboxSelected>>", lambda e: aggiorna_testo_spiegazione("jack"))
+jack_self_connect_cb.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("jack"))
+
+lbl_jack_preview = tk.Label(
+    frame_jack,
+    text="Anteprima: node.latency = 1024/48000   |   rt.prio = 85",
+    font=("Arial", 9, "italic"),
+    fg="#444444",
+)
+lbl_jack_preview.pack(anchor="w", padx=10, pady=(2, 6))
+
 # --- TAB 4: GESTIONE DITHER ---
+
 tab_dither = ttk.Frame(notebook)
 notebook.add(tab_dither, text="Gestione Dither")
 
@@ -975,7 +1106,7 @@ notebook.add(tab_control, text="Salvataggio & Gestione")
 
 lbl_ctrl_desc = tk.Label(
     tab_control,
-    text="Salvataggio sincronizzato (Server + Client + Pulse), backup, rimozione e riavvio servizi",
+    text="Salvataggio sincronizzato (Server + Client + Pulse + JACK), backup, rimozione e riavvio servizi",
     font=("Arial", 10, "bold"),
 )
 lbl_ctrl_desc.pack(anchor="center", pady=10)
@@ -983,17 +1114,25 @@ lbl_ctrl_desc.pack(anchor="center", pady=10)
 frame_ctrl_btns = ttk.Frame(tab_control)
 frame_ctrl_btns.pack(anchor="center", pady=5)
 
-btn_save = ttk.Button(frame_ctrl_btns, text="Salva & Aggiorna (3 Link)", command=scrivi_configurazione)
+btn_save = ttk.Button(frame_ctrl_btns, text="Salva & Aggiorna (3 Link + JACK)", command=scrivi_configurazione)
 btn_save.pack(side="left", padx=6)
 
 btn_restore = ttk.Button(frame_ctrl_btns, text="Ripristina da Backup", command=ripristina_da_backup)
 btn_restore.pack(side="left", padx=6)
 
-btn_remove = ttk.Button(frame_ctrl_btns, text="Rimuovi Configurazione (3 Link)", command=rimuovi_configurazione)
+btn_remove = ttk.Button(frame_ctrl_btns, text="Rimuovi Configurazione (3 Link + JACK)", command=rimuovi_configurazione)
 btn_remove.pack(side="left", padx=6)
 
 btn_restart = ttk.Button(tab_control, text="Riavvia PipeWire, Pulse & WirePlumber", command=riavvia_motori_audio)
-btn_restart.pack(anchor="center", pady=12)
+btn_restart.pack(anchor="center", pady=(12, 2))
+
+lbl_jack_restart_note = tk.Label(
+    tab_control,
+    text="Nota: i client JACK già aperti (es. BUTT) vanno chiusi e riaperti per leggere jack.conf.d.",
+    font=("Arial", 8, "italic"),
+    fg="#666666",
+)
+lbl_jack_restart_note.pack(anchor="center", pady=(0, 8))
 
 lbl_info = tk.Label(tab_control, text="", font=("Arial", 9, "italic"), fg="#444444", justify="left")
 lbl_info.pack(anchor="center", pady=5)
@@ -1087,13 +1226,35 @@ def carica_configurazione_esistente():
         if m_d24 and m_d24.group(1) in dither_choices:
             dither_24_var.set(m_d24.group(1))
 
-        m_d32 = re.search(r'audio\.format\s*=\s*"S32LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
+        m_d32 = re.search(
+            r'audio\.format\s*=\s*"S32LE".*?dither\.method\s*=\s*"([^"]+)"',
+            testo,
+            re.DOTALL,
+        )
         if m_d32 and m_d32.group(1) in dither_choices:
             dither_32_var.set(m_d32.group(1))
 
+        if os.path.exists(JACK_CONFIG_PATH):
+            var_jack_active.set(True)
+            with open(JACK_CONFIG_PATH, "r") as fj:
+                testo_jack = fj.read()
+
+            m_jlock = re.search(
+                r"node\.lock-quantum\s*=\s*(true|false)", testo_jack
+            )
+            if m_jlock:
+                var_jack_lock_quantum.set(m_jlock.group(1) == "true")
+
+            m_jmode = re.search(
+                r"jack\.self-connect-mode\s*=\s*([a-z-]+)", testo_jack
+            )
+            if m_jmode and m_jmode.group(1) in jack_self_connect_choices:
+                jack_self_connect_var.set(m_jmode.group(1))
+        else:
+            var_jack_active.set(False)
+
     except Exception as e:
         print(f"Avviso lettura config esistente: {e}")
-
 
 carica_configurazione_esistente()
 aggiorna_led_stato()
