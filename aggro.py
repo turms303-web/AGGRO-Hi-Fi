@@ -4,14 +4,36 @@ import subprocess
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-# Percorsi dei file di configurazione e backup
-CONFIG_DIR = os.path.expanduser("~/.config/pipewire/pipewire.conf.d/")
-CONFIG_PATH = os.path.join(CONFIG_DIR, "99-aggro-fortezza.conf")
+# Percorsi dei file di configurazione, link client/pulse e backup
+BASE_PW_DIR = os.path.expanduser("~/.config/pipewire")
+CONFIG_DIR = os.path.join(BASE_PW_DIR, "pipewire.conf.d")
+CLIENT_DIR = os.path.join(BASE_PW_DIR, "client.conf.d")
+PULSE_DIR = os.path.join(BASE_PW_DIR, "pipewire-pulse.conf.d")
+
+CONFIG_FILENAME = "99-aggro-fortezza.conf"
+CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILENAME)
+CLIENT_LINK_PATH = os.path.join(CLIENT_DIR, CONFIG_FILENAME)
+PULSE_LINK_PATH = os.path.join(PULSE_DIR, CONFIG_FILENAME)
 BACKUP_PATH = os.path.join(CONFIG_DIR, "99-aggro-fortezza.conf.bak")
 
 # Percorsi per ⚓ AGGRO: Virtual Sink
 VIRTUAL_SINK_ACTIVE_PATH = os.path.join(CONFIG_DIR, "10-virtual-sink.conf")
 VIRTUAL_SINK_DISABLED_PATH = os.path.join(CONFIG_DIR, "10-virtual-sink.disable")
+
+
+def sincronizza_links():
+    """Crea o aggiorna automaticamente i link simbolici in client.conf.d e pipewire-pulse.conf.d."""
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    os.makedirs(CLIENT_DIR, exist_ok=True)
+    os.makedirs(PULSE_DIR, exist_ok=True)
+
+    if not os.path.exists(CONFIG_PATH):
+        return
+
+    for link_path in (CLIENT_LINK_PATH, PULSE_LINK_PATH):
+        if os.path.lexists(link_path):
+            os.remove(link_path)
+        os.symlink(CONFIG_PATH, link_path)
 
 
 def genera_contenuto_virtual_sink(priority_driver="2000"):
@@ -49,303 +71,160 @@ def genera_contenuto_virtual_sink(priority_driver="2000"):
 """
 
 
-# Dizionario dei dettagli tecnici integrale con descrizioni esaustive originali
+# Dizionario dei dettagli tecnici reale (solo chiavi supportate da PipeWire SPA)
 DETTAGLI_TECNICI = {
-    "soxr": (
-        "• Motore SoX Resampler (soxr):\n"
-        "Implementazione software di riferimento assoluto basata sul motore libsoxr, progettata per gestire la conversione "
-        "delle frequenze di campionamento PCM con un rigore matematico e spettrale di grado professionale. "
-        "Capacità di calcolo: opera nativamente con elaborazione in virgola mobile a 32-bit (float) o 64-bit (double precision), "
-        "sfruttando le estensioni vettoriali dell'instruction set della CPU (come SSE, AVX o Neon) per massimizzare il parallelismo "
-        "aritmetico durante la convoluzione dei campioni. "
-        "Filtri di aliasing e Taps: utilizza banchi di filtri FIR (Finite Impulse Response) polifase ad altissima densità, "
-        "configurabili dinamicamente con decine di migliaia di taps (coefficienti di filtro, tipicamente scalati in base al "
-        "fattore di conversione e al livello di qualità SPA 14). Questo garantisce una pendenza di transizione abrupt e "
-        "una reiezione della banda di arresto (stopband attenuation) superiore a 150-180 dB, azzerando totalmente sia "
-        "l'aliasing foldover sia la distorsione di intermodulazione (IMD). "
-        "Dove, quando e perché: interviene attivamente nel server audio PipeWire ogni qualvolta un flusso multimediale "
-        "possiede una frequenza di campionamento (es. 44.1 kHz da file CD o streaming) non coincidente con il clock "
-        "master impostato sul server o sulla periferica hardware (es. 48 kHz o multipli), oppure quando il motore di "
-        "auto-rate non può effettuare il bypass diretto. Il perché risiede nella necessità di preservare la risposta "
-        "in frequenza lineare e la coerenza di fase intercanale, prevenendo il transient smearing tipico dei resampler "
-        "di qualità inferiore e garantendo una trasparenza timbrica assoluta anche sotto carichi di calcolo gravosi."
+    "resample.quality": (
+        "• Qualità del Ricampionamento SPA (resample.quality, da 0 a 14):\n"
+        "Parametro operativo del motore DSP nativo di PipeWire (SPA audioconvert / resample-native). "
+        "Regola la lunghezza dei banchi di filtri FIR polifase e la pendenza della banda di transizione.\n"
+        "- Valori bassi (0 - 4, default 4): filtro corto, carico CPU minimo, banda di transizione più dolce.\n"
+        "- Valori alti (10 - 14): filtro FIR ad altissima densità di taps, reiezione dell'aliasing superiore a 150 dB "
+        "e risposta lineare fino a ridosso della frequenza di Nyquist. Nota: valori molto alti (es. 14) aumentano "
+        "il ringing simmetrico (pre/post-echo) sui transienti acuti a causa della ripidezza del filtro sinc."
     ),
-    "speex": (
-        "• Motore Base SPA (speex):\n"
-        "Implementazione di ricampionamento nativa e leggera integrata nel framework SPA (Simple Plugin API) di PipeWire, "
-        "originariamente derivata dalle librerie di elaborazione audio Speex e ottimizzata per la massima efficienza computazionale. "
-        "Capacità di calcolo: progettata con un footprint di calcolo estremamente ridotto, richiede un numero di cicli di clock della CPU "
-        "notevolmente inferiore rispetto a SoX Resampler. Esegue calcoli in virgola mobile o fissa a 32-bit leggeri, evitando vettorizzazioni "
-        "complesse e riducendo al minimo l'impatto sul thread audio in tempo reale. "
-        "Filtri di aliasing e Taps: utilizza banchi di filtri a basso numero di taps (coefficienti ridotti) e algoritmi di interpolazione "
-        "semplificati. Questo comporta una reiezione della banda di arresto (stopband attenuation) limitata (generalmente nell'ordine dei 60-80 dB) "
-        "e una pendenza di transizione meno ripida, introducendo potenzialmente lievi residui di aliasing spettrale, un limitato roll-off "
-        "alle altissime frequenze e una minore precisione di fase rispetto a soluzioni di grado audiophile. "
-        "Dove, quando e perché: interviene come opzione di default o quando viene esplicitamente selezionato nel file di configurazione per "
-        "garantire massima compatibilità. Viene impiegato tipicamente su hardware datato, sistemi embedded o macchine con forti limitazioni "
-        "di risorse di calcolo (CPU throttling), dove la priorità assoluta è la stabilità del sistema operativo, la prevenzione dei dropouts "
-        "e il mantenimento di una latenza ridotta a scapito della trasparenza spettrale assoluta."
+    "resample.window": (
+        "• Funzione Finestra del Filtro FIR (resample.window):\n"
+        "Definisce la curva di pesatura applicata ai coefficienti del filtro di ricampionamento nativo SPA:\n"
+        "- exp (Default): finestra esponenziale bilanciata tra reiezione della banda di arresto e contenimento del ringing.\n"
+        "- blackman: finestra a campana con lobi laterali estremamente attenuati, utile per ridurre artefatti spettrali.\n"
+        "- kaiser: finestra parametrica ad alte prestazioni che consente di bilanciare con precisione banda passante "
+        "e attenuazione fuori banda."
     ),
-    "soft-mixer": (
-        "• Disabilitazione Soft Mixer ALSA (api.alsa.soft-mixer & spa.api.alsa.soft-mixer):\n"
-        "Parametro strutturale per la disattivazione totale del mixer software integrato nel plugin ALSA e nella Simple Plugin API di PipeWire. "
-        "Capacità di calcolo e meccanismo: inibisce l'applicazione di attenuazioni o guadagni aritmetici intermedi gestiti via software "
-        "sul dispositivo audio, forzando l'interfacciamento diretto (hardware direct mapping) con i driver del kernel Linux. "
-        "Integrità del segnale: evitando l'intervento del soft-mixer, si impedisce il troncamento dei bit e la degradazione della gamma "
-        "dinamica, garantendo il transito bit-perfect puro verso il convertitore digitale-analogico (DAC)."
+    "resample.cutoff": (
+        "• Frequenza di Taglio / Roll-off (resample.cutoff, da 0.0 a 1.0):\n"
+        "Controlla il punto normalizzato di intervento del filtro passa-basso antialiasing rispetto alla frequenza di Nyquist.\n"
+        "- Valori vicini a 1.0 (es. 0.95 - 0.99): taglio ripido a ridosso di Nyquist (massima estensione in frequenza, "
+        "maggiore ringing temporale).\n"
+        "- Valori ridotti (es. 0.85 - 0.90): roll-off più dolce e anticipato che accorcia la risposta all'impulso, "
+        "riducendo sensibilmente il ringing sui transienti."
     ),
-    "spa.resample.disable": (
-        "• Bypass del Resampler (spa.resample.disable):\n"
-        "Parametro di controllo strutturale per la disattivazione totale del motore di ricampionamento all'interno della "
-        "Simple Plugin API (SPA) di PipeWire. "
-        "Capacità di calcolo e meccanismo: agisce monitorando in tempo reale la corrispondenza matematica tra la frequenza "
-        "di campionamento del flusso sorgente (es. un file audio o un client) e il clock master configurato sulla periferica "
-        "hardware o sul server. Se le frequenze coincidono, il server bypassa interamente l'allocazione e l'esecuzione "
-        "dei buffer di conversione e dei cicli di convoluzione del DSP, azzerando completamente il carico computazionale "
-        "associato al resampling e riducendo al minimo la latenza di attraversamento. "
-        "Filtri, aliasing e integrità del segnale: escludendo l'intero stadio di interpolazione, evita l'impiego dei filtri FIR "
-        "o IIR e previene qualsiasi forma di manipolazione spettrale, introducendo un errore di filtraggio pari a zero, "
-        "assenza totale di distorsione armonica (THD) e conservazione millimetrica della risposta impulsiva originale. "
-        "Dove, quando e perché: viene impostato nelle catene di riproduzione audio orientate alla massima fedeltà "
-        "ogni volta che la sorgente sonora viene riprodotta alla sua frequenza nativa (es. 44.1 kHz su sink a 44.1 kHz o tramite "
-        "la commutazione dinamica dell'auto-rate). Il perché risiede nella necessità fondamentale di garantire il transito "
-        "bit-perfect puro, impedendo qualsiasi intervento software superfluo sul flusso PCM quando non è richiesta alcuna "
-        "conversione di frequenza."
+    "resample.n-taps": (
+        "• Lunghezza del Filtro / Numero di Taps (resample.n-taps):\n"
+        "Imposta manualmente il numero di coefficienti (taps) del filtro FIR polifase del resampler SPA "
+        "(0 = calcolo automatico in base a resample.quality).\n"
+        "Un numero inferiore di taps accorcia fisicamente la durata temporale del pre-ringing e del post-ringing; "
+        "un numero superiore aumenta la precisione del taglio in frequenza a fronte di una coda impulsiva più lunga."
     ),
-    "spa.channelmix.disable": (
-        "• Bypass del Mixer Canali (spa.channelmix.disable):\n"
-        "Parametro strutturale per la disattivazione integrale della matrice di mixaggio dei canali all'interno della "
-        "Simple Plugin API (SPA) di PipeWire. "
-        "Capacità di calcolo e meccanismo: interviene bloccando l'allocazione e l'esecuzione del motore di channel mixing, "
-        "un sottosistema aritmetico che normalmente elabora matrici di guadagno, sommatorie e routing multicanale (es. downmix "
-        "da 5.1 a stereo o upmix stereofonico). Escludendo questo modulo, il server evita qualsiasi moltiplicazione matriciale e "
-        "somma ponderata dei canali in virgola mobile, riducendo i cicli di CPU e azzerando gli errori di arrotondamento numerico. "
-        "Integrità del segnale e posizionamento: impedisce qualsiasi alterazione o ridistribuzione spaziale dei flussi audio, "
-        "forzando un instradamento diretto, simmetrico e inalterato (es. da stereo nativo a stereo diretto). "
-        "Dove, quando e perché: viene impiegato nelle configurazioni di ascolto critiche e Hi-Fi per impedire che tracce "
-        "stereofoniche pure subiscano manipolazioni di canale, panning o normalizzazioni indesiderate, garantendo "
-        "che la separazione dei canali (channel separation) e la geometria del soundstage rimangano rigorosamente fedeli "
-        "all'incisione originale."
+    "resample.disable": (
+        "• Bypass del Resampler (resample.disable):\n"
+        "Disattiva completamente il motore di ricampionamento SPA quando possibile.\n"
+        "Se il flusso sorgente coincide con una delle frequenze abilitate nel clock master (default.clock.allowed-rates), "
+        "PipeWire bypassa l'allocazione dei filtri FIR e trasmette i campioni PCM in modo diretto senza alterazioni spettrali."
     ),
-    "spa.channelmix.upmix": (
-        "• Upmixing Canali Stereo (spa.channelmix.upmix):\n"
-        "Parametro di controllo strutturale per l'espansione automatica dei flussi audio stereo su configurazioni "
-        "multicanale all'interno della Simple Plugin API (SPA) di PipeWire. "
-        "Capacità di calcolo e meccanismo: attiva algoritmi di decodifica matriciale e correlazione di fase "
-        "in virgola mobile a 32/64-bit per estrarre e ridistribuire i componenti sonori (come il canale centrale "
-        "o i surround) a partire da una sorgente stereo bidimensionale. Questo processo richiede calcoli matriciali "
-        "dinamici e l'impiego di filtri di ritardo, sfasamento e cross-feed per la decorrelazione dei canali. "
-        "Filtri e integrità spettrale: l'elaborazione introduce reti di filtri allpass e matrici di guadagno che, "
-        "sebbene progettate per preservare il bilanciamento energetico complessivo, modificano artificialmente la "
-        "correlazione di fase intercanale, introducendo potenziali fenomeni di comb filtering e alterando la focalizzazione "
-        "geometrica del fronte sonoro. "
-        "Dove, quando e perché: viene disattivato rigorosamente nelle catene di ascolto Hi-Fi e ad alta fedeltà "
-        "per impedire l'estensione artificiale o la spazializzazione spuria su canali non previsti dall'incisione nativa, "
-        "garantendo che la riproduzione stereofonica rimanga rigorosamente ancorata alla direzionalità e al soundstage "
-        "originali voluti dal fonico in fase di mixaggio."
+    "channelmix.disable": (
+        "• Bypass del Mixer Canali (channelmix.disable):\n"
+        "Disattiva integralmente la matrice di mixaggio dei canali nel plugin SPA.\n"
+        "Impedisce qualsiasi somma ponderata, ridistribuzione spaziale o moltiplicazione matriciale in virgola mobile "
+        "sui flussi stereo nativi, preservando la separazione dei canali e la geometria del fronte sonoro."
+    ),
+    "channelmix.upmix": (
+        "• Upmixing Canali Stereo (channelmix.upmix):\n"
+        "Espande automaticamente i flussi audio stereo su configurazioni multicanale tramite matrici di correlazione.\n"
+        "Va mantenuto disattivato (false) nell'ascolto Hi-Fi stereofonico per evitare sfasamenti artificiali "
+        "e alterazioni del soundstage originale."
+    ),
+    "channelmix.lock-volume": (
+        "• Blocco Volume Channelmix & Monitor (channelmix.lock-volume & monitor.channel-volumes):\n"
+        "Impedisce variazioni di guadagno per singolo canale all'interno della matrice channelmix e disattiva "
+        "il controllo volume sui nodi monitor, mantenendo il livello digitale unitario."
     ),
     "default.clock.allowed-rates": (
         "• Frequenze di Campionamento e Clock (default.clock.allowed-rates):\n"
-        "Parametro strutturale per la definizione dell'array delle frequenze di campionamento gestite da PipeWire.\n\n"
-        "1. QUARZO / PLL 1 (Base 44.1 kHz):\n"
-        "   Sincronizzato sui multipli dell'oscillatore dedicato a 22.5792 MHz (o 45.1584 MHz):\n"
-        "   - 44100 Hz (CD Audio)\n"
-        "   - 88200 Hz (Hi-Res x2)\n"
-        "   - 176400 Hz (Hi-Res x4)\n"
-        "   - 352800 Hz / DXD (Hi-Res x8)\n\n"
-        "2. QUARZO / PLL 2 (Base 48 kHz):\n"
-        "   Sincronizzato sui multipli dell'oscillatore dedicato a 24.576 MHz (o 49.152 MHz):\n"
-        "   - 48000 Hz (Video / Studio)\n"
-        "   - 96000 Hz (Hi-Res x2)\n"
-        "   - 192000 Hz (Hi-Res x4)\n"
-        "   - 384000 Hz (Hi-Res x8)\n\n"
-        "Il server adatta il clock nativo del DAC all'oscillatore di riferimento corretto "
-        "in base alla traccia, evitando conversioni software intermedie e riducendo il jitter temporale."
+        "Definisce l'array delle frequenze di campionamento supportate dal server PipeWire:\n\n"
+        "1. QUARZO / PLL 1 (Base 44.1 kHz - multipli di 22.5792 MHz):\n"
+        "   44100 Hz (CD), 88200 Hz (x2), 176400 Hz (x4), 352800 Hz / DXD (x8).\n\n"
+        "2. QUARZO / PLL 2 (Base 48.0 kHz - multipli di 24.576 MHz):\n"
+        "   48000 Hz (Studio/Video), 96000 Hz (x2), 192000 Hz (x4), 384000 Hz (x8).\n\n"
+        "Abilitando più frequenze, PipeWire commuta dinamicamente il clock del DAC senza ricampionare."
     ),
     "default.clock.quantum": (
         "• Gestione Buffer e Quantum (default.clock.quantum):\n"
-        "Parametro strutturale per il controllo della dimensione dei buffer e della granularità temporale all'interno del server audio PipeWire. "
-        "Capacità di calcolo e meccanismo: regola direttamente la dimensione dei blocchi in campioni elaborati per ciclo dal thread audio in tempo reale (RT scheduling) e dai client applicativi. Definisce il period size del flusso PCM: valori ridotti (es. 64, 128 o 256 campioni) comprimono la latenza di attraversamento (round-trip latency) a pochi millisecondi, ma richiedono un'efficienza di calcolo estrema e una stabilità assoluta del kernel e dei driver per evitare interruzioni; valori ampi (es. 1024, 2048 o 8192 campioni) espandono la finestra temporale di elaborazione, offrendo un margine di sicurezza elevatissimo. "
-        "Buffering, ring buffer e stabilità temporale: gestisce la capienza dei ring buffer di interconnessione tra i client, il server e i driver hardware sottostanti (es. ALSA). Un dimensionamento adeguato previene categoricamente i fenomeni di buffer underrun e overrun (xruns), stabilizzando la trasmissione dei pacchetti di dati nel dominio temporale e azzerando le micro-interruzioni del flusso sotto carichi di calcolo gravosi o in presenza di elaborazioni concorrenti. "
-        "Dove, quando e perché: viene configurato nelle proprietà di timing del server per bilanciare dinamicamente la reattività del sistema e la robustezza della riproduzione. Il perché risiede nella necessità fondamentale di governare con precisione chirurgica la latenza e l'affidabilità del motore audio, adattando la finestra di buffering alle specifiche esigenze operative della catena di ascolto o di lavoro."
-    ),
-    "resample.quality": (
-        "• Qualità del Ricampionamento (resample.quality):\n"
-        "Parametro di controllo operativo per la definizione del livello di precisione e della complessità algoritmica "
-        "del motore di ricampionamento (soxr o speex) all'interno di PipeWire. "
-        "Capacità di calcolo e meccanismo: regola dinamicamente l'intensità di calcolo, il fattore di sovracampionamento (oversampling) "
-        "e l'impiego delle risorse della CPU. Impostazioni elevate (es. valore 14 per libsoxr) attivano banchi di filtri complessi "
-        "basati su calcoli in virgola mobile a doppia precisione (64-bit double), impegnando intensamente i thread di elaborazione "
-        "per la convoluzione vettoriale dei campioni. "
-        "Filtri, aliasing e pendenza: determina direttamente il numero di taps (coefficienti) del filtro FIR polifase, garantendo "
-        "un'attenuazione della banda di arresto (stopband attenuation) superiore a 150 dB e una transizione estremamente ripida. "
-        "Questo elimina completamente l'aliasing spettrale, previene il roll-off sulle alte frequenze e mantiene inalterata la coerenza di fase. "
-        "Dove, quando e perché: viene configurato al massimo livello consentito nelle catene di riproduzione audio Hi-Fi ogni volta "
-        "che il bypass totale del resampler non è applicabile (es. flussi con frequenze non gestite nativamente dall'hardware). "
-        "Il perché risiede nella necessità di minimizzare drasticamente ogni artefatto di conversione, assicurando che il ricampionamento "
-        "forzato avvenga con la massima trasparenza spettrale e matematica possibile."
-    ),
-    "stream.dont-remix": (
-        "• Prevenzione del Rimappaggio dei Flussi (stream.dont-remix):\n"
-        "Parametro strutturale booleano per l'inibizione delle regole automatiche di rimappaggio e mixaggio dei canali applicate dai gestori di sessione (session manager) sui singoli flussi in PipeWire. "
-        "Capacità di calcolo e meccanismo: agisce imponendo al client o al flusso audio di mantenere rigorosamente la propria configurazione di canali nativa (es. stereo 2.0 o multicanale discreto), impedendo al gestore di sessione di applicare matrici di upmixing o downmixing per adattare il flusso al layout predefinito del dispositivo di output. "
-        "Integrità del segnale e coerenza spaziale: preserva l'integrità del formato originale evitando conversioni di canale indesiderate e garantendo che i dati audio raggiungano il sink di destinazione esattamente nella forma in cui sono stati emessi dall'applicazione sorgente. "
-        "Dove, quando e perché: viene configurato nelle proprietà dei flussi o dei client multimediali orientati alla massima fedeltà per impedire alterazioni spaziali e forzare il rispetto della topologia dei canali d'origine."
+        "Regola la dimensione dei blocchi in campioni elaborati per ciclo dal thread audio real-time.\n"
+        "- Valori ridotti (es. 128 - 256): latenza minima, richiedono kernel e driver molto reattivi.\n"
+        "- Valori ampi (es. 1024 - 4096): ampio margine di buffering che previene xruns e micro-interruzioni."
     ),
     "dither": (
         "• Gestione Dither (dither.method):\n"
-        "Algoritmo di dithering applicato ai flussi audio per prevenire la distorsione di quantizzazione e la correlazione del rumore "
-        "durante la riduzione o la manipolazione della profondità di bit. Le opzioni disponibili includono:\n"
-        "- none: Nessun dither applicato (trasparenza bit-stream pura).\n"
-        "- rectangular: Dither a distribuzione rettangolare, semplice ma con energia di rumore uniforme.\n"
-        "- triangular: Dither triangolare (TPDF), elimina la distorsione armonica di quantizzazione rendendo il rumore di fondo completamente acorrelato.\n"
-        "- triangular-hf: Dither triangolare con shape passa-alto ad alta frequenza, sposta l'energia del rumore fuori dalla banda udibile.\n"
-        "- wannamaker3: Dither shaping psicoacustico di ordine superiore ottimizzato per la percezione uditiva umana.\n"
-        "- shaped5: Dither ad alto ordine con shaping aggressivo per massimizzare la gamma dinamica percepita entro i limiti della risoluzione."
+        "Algoritmo di dithering applicato ai flussi audio durante la conversione della profondità di bit:\n"
+        "- none: Nessun dither applicato (default di PipeWire, bit-stream puro).\n"
+        "- rectangular: Dither rettangolare semplice.\n"
+        "- triangular: Dither triangolare (TPDF), elimina la distorsione di quantizzazione.\n"
+        "- triangular-hf: Dither triangolare passa-alto ad alta frequenza.\n"
+        "- wannamaker3: Noise shaping psicoacustico di ordine superiore.\n"
+        "- shaped5: Noise shaping ad alto ordine per massimizzare la dinamica percepita."
     ),
     "virtual-sink": (
         "• ⚓ AGGRO: Virtual Sink & Master Clock (10-virtual-sink.conf / 10-virtual-sink.disable):\n"
         "Crea un sink audio virtuale basato su adapter + support.null-audio-sink denominato AGGRO.VirtualSink.\n"
-        "- Attivo (.conf): il file è leggibile da PipeWire; con node.passive = false rimane attivo e stabile.\n"
+        "- Attivo (.conf): il file è letto da PipeWire; con node.passive = false rimane attivo e stabile.\n"
         "- Disattivato (.disable): il file viene rinominato con estensione .disable così PipeWire lo ignora.\n"
         "- Selezione Master Clock (priority.driver):\n"
-        "  • Virtual Sink (priority.driver = 2000): forza AGGRO.VirtualSink come clock master attivo del grafo.\n"
-        "  • Scheda Audio Interna (priority.driver = 100): abbassa la priorità del Virtual Sink lasciando che la scheda audio interna funga da clock master."
-    ),
-    "soxr.phase-response": (
-        "• Risposta di Fase SoXr (resample.soxr.phase-response):\n"
-        "Parametro continuo (da 0.0 a 100.0) che controlla la simmetria temporale dei filtri FIR del ricampionatore libsoxr, "
-        "bilanciando il rapporto tra pre-ringing (eco prima del transiente) e post-ringing (coda dopo il transiente).\n"
-        "- 0.0 — Fase Minima (es. Meridian Apodizing / Ayre Listen / AKM 'Short Delay'):\n"
-        "  Azzera completamente il pre-ringing (innaturale in acustica, dove un suono non può precedere l'impatto). "
-        "Tutta l'energia viene spostata nel post-ringing, restituendo attacchi percussivi e transienti più naturali e scolpiti, "
-        "al prezzo di una lieve rotazione di fase alle altissime frequenze.\n"
-        "- 25.0 — Fase Intermedia (es. Chord WTA / Filtri Ibridi):\n"
-        "  Compromesso psicoacustico che riduce al minimo il pre-ringing preservando un'elevata coerenza di fase nella banda udibile.\n"
-        "- 50.0 — Fase Lineare (es. ESS Sabre 'Linear Phase' / Standard Studio):\n"
-        "  Simmetria temporale perfetta (pre-ringing e post-ringing identici) e zero rotazione di fase su tutto lo spettro. "
-        "Massimizza la precisione dell'immagine stereo e la fedeltà timbrica strumentale, ma può ammorbidire leggermente i transienti rapidi."
-    ),
-    "soxr.rolloff": (
-        "• Pendenza del Filtro / Rolloff SoXr (resample.soxr.rolloff):\n"
-        "Definisce la ripidezza della banda di transizione del filtro antialiasing in prossimità della frequenza di Nyquist "
-        "(es. 22.05 kHz per tracce CD) e l'ampiezza dell'ondulazione (ripple) in banda passante:\n"
-        "- small — Pendenza Standard / Sharp (< 0.01 dB ripple):\n"
-        "  Analogo ai filtri 'Sharp Roll-off' dei DAC ESS Sabre e Burr-Brown. Mantiene la risposta piatta fino a ridosso "
-        "della soglia di Nyquist tagliando bruscamente subito dopo; massimizza la reiezione dell'aliasing.\n"
-        "- medium — Pendenza Morbida / Slow (< 0.1 dB ripple):\n"
-        "  Analogo ai filtri 'Slow Roll-off' o 'Natural' di AKM (Velvet Sound) e Sony. Inizia un'attenuazione dolce già verso i 18-20 kHz "
-        "per accorciare la risposta all'impulso (minor ringing temporale), offrendo una resa percepita come più analogica e rilassata.\n"
-        "- none — Banda Piatta Estesa (Brickwall Estremo):\n"
-        "  Analogo agli oversampler digitali di riferimento (HQPlayer sinc / Weiss). Spinge la linearità fino all'ultimo Hertz utile "
-        "prima di Nyquist impiegando filtri FIR lunghissimi per evitare qualsiasi perdita sulle armoniche superiori."
+        "  • Virtual Sink (2000): forza AGGRO.VirtualSink come clock master attivo del grafo.\n"
+        "  • Scheda Audio Interna (100): lascia che la scheda audio hardware funga da clock master."
     ),
 }
 
+
 def genera_contenuto_default():
-    return """# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (SENZA LOOPBACK) ---
-# Ottimizzato per: Kubuntu 26.04 LTS | Focus: PCM Puro & SPA 14 + SoXr
+    return """# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (PULITA) ---
+# Ottimizzato per: Kubuntu 26.04 LTS | Parametri reali PipeWire SPA
 
 context.properties = {
     # 1. TIMING E BUFFERING
-    default.allowed-formats      = [ "S16LE", "S32LE", "S24LE", "F32LE", "F64LE" ]
     default.clock.rate           = 48000
     default.clock.allowed-rates  = [ 48000 ]
-    default.clock.auto-rate      = false
     default.clock.quantum        = 1024
     default.clock.min-quantum    = 1024
     default.clock.max-quantum    = 4096
     default.clock.quantum-limit  = 8192
-    settings.check-quantum       = true
-    settings.check-rate          = true
-
-    # 2. [LUCCHETTO SPA] QUALITÀ GLOBALE
     node.autoconnect             = true
-
-    # --- 🏗️ SEZIONE DEDICATA: DEFAULT SYSTEM PROPERTIES ---
-    spa.resample.method          = "soxr"
-    spa.resample.quality         = 14
-    spa.channelmix.quality       = 10
-    spa.channelmix.lock-volumes  = true
-    spa.channelmix.normalize     = false
-    spa.channelmix.mix-lfe       = false
-    spa.channelmix.stereo-widen  = false
-    spa.channelmix.lfe-cutoff    = false
-    spa.channelmix.fc-cutoff     = false
-    spa.monitor.channel-volumes  = false
-    spa.resample.disable         = false
-    spa.channelmix.disable       = true
-    spa.channelmix.upmix         = false
-    spa.stream.dont-remix        = true
-    spa.api.alsa.soft-mixer      = false
-    spa.device.profile-set       = "analog-stereo"
-
-    spa.resample.soxr.phase-response = 0.0
-    spa.resample.soxr.rolloff        = "small"
 }
 
 stream.properties = {
-    resample.method              = "soxr"
+    # 2. RESAMPLER NATIVO SPA
     resample.quality             = 14
-    channelmix.quality           = 10
-    channelmix.lock-volumes      = true
+    resample.disable             = false
+    resample.window              = "exp"
+    resample.cutoff              = 0.95
+    resample.n-taps              = 0
+
+    # 3. CHANNELMIX & VOLUME PURO
+    channelmix.disable           = true
+    channelmix.lock-volume       = true
     channelmix.normalize         = false
     channelmix.mix-lfe           = false
-    channelmix.stereo-widen      = false
-    channelmix.lfe-cutoff        = false
-    channelmix.fc-cutoff         = false
-    monitor.channel-volumes      = false
-    resample.disable             = false
-    channelmix.disable           = true
     channelmix.upmix             = false
-    stream.dont-remix            = true
-    api.alsa.soft-mixer          = false
-    device.profile-set           = "analog-stereo"
-
-    resample.soxr.phase-response = 0.0
-    resample.soxr.rolloff        = "small"
+    monitor.channel-volumes      = false
+    dither.method                = "none"
 }
 
 context.modules = [
     { name = libpipewire-module-rt args = { nice.level = -15 rt.prio = 85 } }
 ]
 
-# --- 🎯 REGOLE DI STREAM: DITHER OTTIMIZZATO PER FLUSSI PROCESSATI ---
+# --- 🎯 REGOLE DI STREAM: DITHER PER PROFONDITÀ DI BIT ---
 stream.rules = [
     {
-        matches = [ { media.class = "Audio/Stream" audio.format = "S16LE" } ]
+        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S16LE" } ]
         actions = { update-props = { dither.method = "none" } }
     },
     {
-        matches = [ { media.class = "Audio/Stream" audio.format = "F16LE" } ]
+        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S24LE" } ]
         actions = { update-props = { dither.method = "none" } }
     },
     {
-        matches = [ { media.class = "Audio/Stream" audio.format = "S24LE" } ]
+        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S24_32LE" } ]
         actions = { update-props = { dither.method = "none" } }
     },
     {
-        matches = [ { media.class = "Audio/Stream" audio.format = "S24_32LE" } ]
+        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S32LE" } ]
         actions = { update-props = { dither.method = "none" } }
     },
     {
-        matches = [ { media.class = "Audio/Stream" audio.format = "F24LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Audio/Stream" audio.format = "S32LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Audio/Stream" audio.format = "F32LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Audio/Stream" audio.format = "F64LE" } ]
+        matches = [ { media.class = "Stream/Output/Audio" audio.format = "F32LE" } ]
         actions = { update-props = { dither.method = "none" } }
     }
 ]
-
 """
 
 
@@ -359,6 +238,7 @@ def inizializza_ambiente():
         if not os.path.exists(BACKUP_PATH):
             with open(BACKUP_PATH, "w") as f:
                 f.write(contenuto_base)
+        sincronizza_links()
         if not os.path.exists(VIRTUAL_SINK_ACTIVE_PATH) and not os.path.exists(VIRTUAL_SINK_DISABLED_PATH):
             with open(VIRTUAL_SINK_ACTIVE_PATH, "w") as f:
                 f.write(genera_contenuto_virtual_sink("2000"))
@@ -396,23 +276,15 @@ def get_priority_driver_value():
 def assicura_parametri_virtual_sink(contenuto, priority_driver):
     testo = contenuto
     if re.search(r"priority\.driver\s*=\s*\d+", testo):
-        testo = re.sub(
-            r"priority\.driver\s*=\s*\d+",
-            f"priority.driver        = {priority_driver}",
-            testo,
-        )
+        testo = re.sub(r"priority\.driver\s*=\s*\d+", f"priority.driver        = {priority_driver}", testo)
     else:
         testo = testo.replace(
             "audio.position         = [ FL FR ]",
-            f"audio.position         = [ FL FR ]\n\n            # 1. SENZA SCHEDA AUDIO: il Virtual Sink DEVE essere il clock master attivo\n            priority.driver        = {priority_driver}\n            node.passive           = false",
+            f"audio.position         = [ FL FR ]\n\n            priority.driver        = {priority_driver}\n            node.passive           = false",
         )
 
     if re.search(r"priority\.session\s*=\s*\d+", testo):
-        testo = re.sub(
-            r"priority\.session\s*=\s*\d+",
-            f"priority.session       = {priority_driver}",
-            testo,
-        )
+        testo = re.sub(r"priority\.session\s*=\s*\d+", f"priority.session       = {priority_driver}", testo)
     else:
         testo = testo.replace(
             "resample.disable       = false",
@@ -420,18 +292,9 @@ def assicura_parametri_virtual_sink(contenuto, priority_driver):
         )
 
     if re.search(r"node\.passive\s*=\s*(true|false)", testo):
-
-        testo = re.sub(
-            r"node\.passive\s*=\s*(true|false)",
-            "node.passive           = false",
-            testo,
-        )
+        testo = re.sub(r"node\.passive\s*=\s*(true|false)", "node.passive           = false", testo)
     else:
-        testo = re.sub(
-            r"(priority\.driver\s*=\s*\d+)",
-            r"\1\n            node.passive           = false",
-            testo,
-        )
+        testo = re.sub(r"(priority\.driver\s*=\s*\d+)", r"\1\n            node.passive           = false", testo)
     return testo
 
 
@@ -482,8 +345,6 @@ def imposta_stato_virtual_sink(attivo, mostra_avviso=True):
                 if os.path.exists(VIRTUAL_SINK_DISABLED_PATH):
                     os.remove(VIRTUAL_SINK_DISABLED_PATH)
                 os.rename(VIRTUAL_SINK_ACTIVE_PATH, VIRTUAL_SINK_DISABLED_PATH)
-            elif os.path.exists(VIRTUAL_SINK_DISABLED_PATH):
-                salva_file_virtual_sink(VIRTUAL_SINK_DISABLED_PATH)
             else:
                 salva_file_virtual_sink(VIRTUAL_SINK_DISABLED_PATH)
             var_vs_active.set(False)
@@ -496,26 +357,57 @@ def imposta_stato_virtual_sink(attivo, mostra_avviso=True):
 
 def ripristina_da_backup():
     try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
         if os.path.exists(BACKUP_PATH):
             with open(BACKUP_PATH, "r") as f:
                 contenuto_backup = f.read()
             with open(CONFIG_PATH, "w") as f:
                 f.write(contenuto_backup)
-            messagebox.showinfo("Ripristino", "File reinstallato correttamente dal backup di sicurezza!")
+            sincronizza_links()
+            carica_configurazione_esistente()
+            aggiorna_led_stato()
+            messagebox.showinfo("Ripristino", "Configurazione e 3 link ripristinati dal backup!")
         else:
             contenuto_base = genera_contenuto_default()
             with open(CONFIG_PATH, "w") as f:
                 f.write(contenuto_base)
-            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerato il file di base.")
+            sincronizza_links()
+            carica_configurazione_esistente()
+            aggiorna_led_stato()
+            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerato file di base e 3 link.")
     except Exception as e:
         messagebox.showerror("Errore", f"Impossibile ripristinare il file:\n{e}")
 
 
+def rimuovi_configurazione():
+    if not messagebox.askyesno(
+        "Conferma Rimozione",
+        "Vuoi eliminare 99-aggro-fortezza.conf e i relativi collegamenti da tutte e 3 le cartelle PipeWire?",
+    ):
+        return
+    try:
+        rimossi = []
+        for percorso in (CONFIG_PATH, CLIENT_LINK_PATH, PULSE_LINK_PATH):
+            if os.path.lexists(percorso):
+                os.remove(percorso)
+                rimossi.append(percorso)
+        aggiorna_stato_files_ui()
+        if rimossi:
+            messagebox.showinfo("Rimozione Completata", "Rimossi:\n" + "\n".join(rimossi))
+        else:
+            messagebox.showinfo("Nessun File", "Nessun file attivo o link da rimuovere.")
+    except Exception as e:
+        messagebox.showerror("Errore Rimozione", f"Impossibile rimuovere i file:\n{e}")
+
+
 def scrivi_configurazione():
     try:
-        selected_resample = resample_var.get()
-        selected_quality = quality_spin.get() or "14"
-        channelmix_quality = min(int(selected_quality), 10)
+        selected_quality = quality_spin.get().strip() or "14"
+        selected_window = resample_window_var.get() or "exp"
+        selected_cutoff = resample_cutoff_spin.get().strip() or "0.95"
+        if "." not in selected_cutoff:
+            selected_cutoff = f"{selected_cutoff}.0"
+        selected_ntaps = resample_ntaps_spin.get().strip() or "0"
 
         rates = []
         if var_44100.get():
@@ -539,145 +431,95 @@ def scrivi_configurazione():
             rates = ["48000"]
 
         rates_str = ", ".join(rates)
-        auto_rate_val = "true" if len(rates) > 1 else "false"
         base_rate = rates[0]
 
-        q_val = ent_quantum.get() or "1024"
-        min_q = ent_min_quantum.get() or "1024"
-        max_q = ent_max_quantum.get() or "4096"
-        limit_q = ent_limit_quantum.get() or "8192"
+        q_val = ent_quantum.get().strip() or "1024"
+        min_q = ent_min_quantum.get().strip() or "1024"
+        max_q = ent_max_quantum.get().strip() or "4096"
+        limit_q = ent_limit_quantum.get().strip() or "8192"
 
         res_dis = "false" if var_res_active.get() else "true"
         mix_dis = "false" if var_mix_active.get() else "true"
         upmix_val = "true" if var_upmix_active.get() else "false"
-        dont_remix_val = "true" if var_dont_remix_active.get() else "false"
-        soft_mixer_val = "true" if var_sys_vol_active.get() else "false"
-        monitor_vol_val = "true" if var_sys_vol_active.get() else "false"
+        lock_vol_val = "true" if var_lock_vol_active.get() else "false"
+        monitor_vol_val = "false" if var_lock_vol_active.get() else "true"
 
-        # Valori dither per bit mode
         d16 = dither_16_var.get()
         d24 = dither_24_var.get()
         d32 = dither_32_var.get()
 
-        # Parametri avanzati SoXr
-        soxr_phase = soxr_phase_spin.get().strip() or "0.0"
-        if "." not in soxr_phase:
-            soxr_phase = f"{soxr_phase}.0"
-        soxr_rolloff = soxr_rolloff_var.get() or "small"
-
-        config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (SENZA LOOPBACK) ---
-# Ottimizzato per: Kubuntu 26.04 LTS | Focus: PCM Puro & SPA 14 + SoXr
+        config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (PULITA) ---
+# Ottimizzato per: Kubuntu 26.04 LTS | Parametri reali PipeWire SPA
 
 context.properties = {{
     # 1. TIMING E BUFFERING
-    default.allowed-formats      = [ "S16LE", "S32LE", "S24LE", "F32LE", "F64LE" ]
     default.clock.rate           = {base_rate}
     default.clock.allowed-rates  = [ {rates_str} ]
-    default.clock.auto-rate      = {auto_rate_val}
     default.clock.quantum        = {q_val}
     default.clock.min-quantum    = {min_q}
     default.clock.max-quantum    = {max_q}
     default.clock.quantum-limit  = {limit_q}
-    settings.check-quantum       = true
-    settings.check-rate          = true
-
-    # 2. [LUCCHETTO SPA] QUALITÀ GLOBALE
     node.autoconnect             = true
-
-    # --- 🏗️ SEZIONE DEDICATA: DEFAULT SYSTEM PROPERTIES ---
-    spa.resample.method          = "{selected_resample}"
-    spa.resample.quality         = {selected_quality}
-    spa.channelmix.quality       = {channelmix_quality}
-    spa.channelmix.lock-volumes  = true
-    spa.channelmix.normalize     = false
-    spa.channelmix.mix-lfe       = false
-    spa.channelmix.stereo-widen  = false
-    spa.channelmix.lfe-cutoff    = false
-    spa.channelmix.fc-cutoff     = false
-    spa.monitor.channel-volumes  = {monitor_vol_val}
-    spa.resample.disable         = {res_dis}
-    spa.channelmix.disable       = {mix_dis}
-    spa.channelmix.upmix         = {upmix_val}
-    spa.stream.dont-remix        = {dont_remix_val}
-    spa.api.alsa.soft-mixer      = {soft_mixer_val}
-    spa.device.profile-set       = "analog-stereo"
-
-    spa.resample.soxr.phase-response = {soxr_phase}
-    spa.resample.soxr.rolloff        = "{soxr_rolloff}"
 }}
 
 stream.properties = {{
-    resample.method              = "{selected_resample}"
+    # 2. RESAMPLER NATIVO SPA
     resample.quality             = {selected_quality}
-    channelmix.quality           = {channelmix_quality}
-    channelmix.lock-volumes      = true
+    resample.disable             = {res_dis}
+    resample.window              = "{selected_window}"
+    resample.cutoff              = {selected_cutoff}
+    resample.n-taps              = {selected_ntaps}
+
+    # 3. CHANNELMIX & VOLUME PURO
+    channelmix.disable           = {mix_dis}
+    channelmix.lock-volume       = {lock_vol_val}
     channelmix.normalize         = false
     channelmix.mix-lfe           = false
-    channelmix.stereo-widen      = false
-    channelmix.lfe-cutoff        = false
-    channelmix.fc-cutoff         = false
-    monitor.channel-volumes      = {monitor_vol_val}
-    resample.disable             = {res_dis}
-    channelmix.disable           = {mix_dis}
     channelmix.upmix             = {upmix_val}
-    stream.dont-remix            = {dont_remix_val}
-    api.alsa.soft-mixer          = {soft_mixer_val}
-    device.profile-set           = "analog-stereo"
-
-    resample.soxr.phase-response = {soxr_phase}
-    resample.soxr.rolloff        = "{soxr_rolloff}"
+    monitor.channel-volumes      = {monitor_vol_val}
+    dither.method                = "{d24}"
 }}
 
 context.modules = [
     {{ name = libpipewire-module-rt args = {{ nice.level = -15 rt.prio = 85 }} }}
 ]
 
-# --- 🎯 REGOLE DI STREAM: DITHER OTTIMIZZATO PER FLUSSI PROCESSATI ---
+# --- 🎯 REGOLE DI STREAM: DITHER PER PROFONDITÀ DI BIT ---
 stream.rules = [
-    # --- FORMATI A 16-BIT ---
     {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "S16LE" }} ]
+        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S16LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d16}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "F16LE" }} ]
-        actions = {{ update-props = {{ dither.method = "{d16}" }} }}
-    }},
-
-    # --- FORMATI A 24-BIT ---
-    {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "S24LE" }} ]
+        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S24LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d24}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "S24_32LE" }} ]
+        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S24_32LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d24}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "F24LE" }} ]
-        actions = {{ update-props = {{ dither.method = "{d24}" }} }}
-    }},
-
-    # --- FORMATI A 32-BIT E 64-BIT ---
-    {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "S32LE" }} ]
+        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S32LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d32}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "F32LE" }} ]
-        actions = {{ update-props = {{ dither.method = "{d32}" }} }}
-    }},
-    {{
-        matches = [ {{ media.class = "Audio/Stream" audio.format = "F64LE" }} ]
+        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "F32LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d32}" }} }}
     }}
 ]
-
 """
         os.makedirs(CONFIG_DIR, exist_ok=True)
         with open(CONFIG_PATH, "w") as f:
             f.write(config_content)
-        messagebox.showinfo("Successo", f"File salvato correttamente in:\n{CONFIG_PATH}")
+        sincronizza_links()
+        aggiorna_stato_files_ui()
+        messagebox.showinfo(
+            "Successo",
+            f"Configurazione salvata e sincronizzata automaticamente su:\n"
+            f"1. {CONFIG_PATH}\n"
+            f"2. {CLIENT_LINK_PATH}\n"
+            f"3. {PULSE_LINK_PATH}",
+        )
     except Exception as e:
         messagebox.showerror("Errore", f"Impossibile scrivere il file:\n{e}")
 
@@ -711,6 +553,20 @@ def aggiorna_testo_spiegazione(chiave):
     txt_exp.config(state="disabled")
 
 
+def aggiorna_stato_files_ui():
+    s_srv = "ATTIVO" if os.path.exists(CONFIG_PATH) else "ASSENTE"
+    s_cli = "LINK OK" if os.path.islink(CLIENT_LINK_PATH) and os.path.exists(CLIENT_LINK_PATH) else "ASSENTE"
+    s_pul = "LINK OK" if os.path.islink(PULSE_LINK_PATH) and os.path.exists(PULSE_LINK_PATH) else "ASSENTE"
+    lbl_info.config(
+        text=(
+            f"Stato sincronizzazione 3 percorsi:\n"
+            f"• Server ({s_srv}): {CONFIG_PATH}\n"
+            f"• Client ({s_cli}): {CLIENT_LINK_PATH}\n"
+            f"• Pulse  ({s_pul}): {PULSE_LINK_PATH}"
+        )
+    )
+
+
 def aggiorna_stato_virtual_sink_ui():
     attivo = is_virtual_sink_active()
     var_vs_active.set(attivo)
@@ -734,22 +590,18 @@ def aggiorna_stato_virtual_sink_ui():
 
 
 def aggiorna_led_stato():
-    if resample_var.get() == "soxr":
-        canvas_soxr.itemconfig(led_soxr, fill="#00FF00")
-        canvas_speex.itemconfig(led_speex, fill="#555555")
-        soxr_phase_spin.config(state="normal")
-        soxr_rolloff_cb.config(state="readonly")
-    else:
-        canvas_soxr.itemconfig(led_soxr, fill="#555555")
-        canvas_speex.itemconfig(led_speex, fill="#00FF00")
-        soxr_phase_spin.config(state="disabled")
-        soxr_rolloff_cb.config(state="disabled")
+    res_on = var_res_active.get()
+    state_res = "normal" if res_on else "disabled"
+    state_cb = "readonly" if res_on else "disabled"
+    quality_spin.config(state=state_res)
+    resample_window_cb.config(state=state_cb)
+    resample_cutoff_spin.config(state=state_res)
+    resample_ntaps_spin.config(state=state_res)
 
-    canvas_vol.itemconfig(led_vol, fill="#00FF00" if var_sys_vol_active.get() else "#555555")
-    canvas_res.itemconfig(led_res, fill="#00FF00" if var_res_active.get() else "#555555")
+    canvas_res.itemconfig(led_res, fill="#00FF00" if res_on else "#555555")
+    canvas_lock_vol.itemconfig(led_lock_vol, fill="#00FF00" if var_lock_vol_active.get() else "#555555")
     canvas_mix.itemconfig(led_mix, fill="#00FF00" if var_mix_active.get() else "#555555")
     canvas_up.itemconfig(led_up, fill="#00FF00" if var_upmix_active.get() else "#555555")
-    canvas_dont_remix.itemconfig(led_dont_remix, fill="#00FF00" if var_dont_remix_active.get() else "#555555")
 
     canvas_44100.itemconfig(led_44100, fill="#00FF00" if var_44100.get() else "#555555")
     canvas_88200.itemconfig(led_88200, fill="#00FF00" if var_88200.get() else "#555555")
@@ -762,6 +614,7 @@ def aggiorna_led_stato():
     canvas_384000.itemconfig(led_384000, fill="#00FF00" if var_384000.get() else "#555555")
 
     aggiorna_stato_virtual_sink_ui()
+    aggiorna_stato_files_ui()
 
 
 def crea_riga_con_led(parent, text, var, command_callback, chiave_tech):
@@ -789,7 +642,7 @@ inizializza_ambiente()
 
 # Configurazione GUI principale
 root = tk.Tk()
-root.title("Aggro Fortezza - Audio Control Center Avanzato")
+root.title("Aggro Fortezza - Audio Control Center (SPA Reale)")
 root.geometry("1280x760")
 root.resizable(False, False)
 
@@ -799,107 +652,127 @@ style.theme_use("clam")
 notebook = ttk.Notebook(root)
 notebook.pack(fill="both", expand=True, padx=10, pady=10)
 
-# --- TAB 1: SPA, RESAMPLE & VOLUME ---
+# --- TAB 1: SPA, RESAMPLE & CHANNELMIX ---
 tab_spa = ttk.Frame(notebook)
-notebook.add(tab_spa, text="SPA, Resample & Volume")
+notebook.add(tab_spa, text="SPA, Resample & Channelmix")
 
-lbl_spa_desc = tk.Label(tab_spa, text="Gestione motori di ricampionamento, opzioni di minimo intervento e volume digitale", font=("Arial", 10, "bold"))
+lbl_spa_desc = tk.Label(
+    tab_spa,
+    text="Gestione del resampler nativo SPA di PipeWire, controllo del filtro FIR e opzioni bit-perfect",
+    font=("Arial", 10, "bold"),
+)
 lbl_spa_desc.pack(anchor="w", padx=10, pady=5)
 
-frame_engine = ttk.LabelFrame(tab_spa, text="Motore di Ricampionamento & Qualità (resample.method & resample.quality)")
+frame_engine = ttk.LabelFrame(tab_spa, text="Motore Nativo SPA: Qualità & Parametri Filtro FIR (Controllo Ringing)")
 frame_engine.pack(fill="x", padx=10, pady=5)
 
-resample_var = tk.StringVar(value="soxr")
-
-f_soxr = ttk.Frame(frame_engine)
-f_soxr.pack(anchor="w", padx=10, pady=2)
-canvas_soxr = tk.Canvas(f_soxr, width=14, height=14, highlightthickness=0)
-canvas_soxr.pack(side="left", padx=(0, 5))
-led_soxr = canvas_soxr.create_oval(2, 2, 12, 12, fill="#00FF00", outline="#333333")
-rb_soxr = ttk.Radiobutton(f_soxr, text="SoX Resampler (soxr) - Massima qualità e trasparenza", variable=resample_var, value="soxr", command=lambda: [aggiorna_led_stato(), aggiorna_testo_spiegazione("soxr")])
-rb_soxr.pack(side="left")
-
-f_speex = ttk.Frame(frame_engine)
-f_speex.pack(anchor="w", padx=10, pady=2)
-canvas_speex = tk.Canvas(f_speex, width=14, height=14, highlightthickness=0)
-canvas_speex.pack(side="left", padx=(0, 5))
-led_speex = canvas_speex.create_oval(2, 2, 12, 12, fill="#555555", outline="#333333")
-rb_speex = ttk.Radiobutton(f_speex, text="Base SPA (speex) - Motore nativo leggero", variable=resample_var, value="speex", command=lambda: [aggiorna_led_stato(), aggiorna_testo_spiegazione("speex")])
-rb_speex.pack(side="left")
-
-frame_quality_sub = ttk.Frame(frame_engine)
-frame_quality_sub.pack(fill="x", padx=10, pady=5)
-lbl_quality = ttk.Label(frame_quality_sub, text="Livello Qualità (resample.quality, da 5 a 14):")
-lbl_quality.pack(side="left", padx=5)
-
-quality_spin = ttk.Spinbox(frame_quality_sub, from_=5, to=14, width=5)
+f_q_row = ttk.Frame(frame_engine)
+f_q_row.pack(fill="x", padx=10, pady=4)
+ttk.Label(f_q_row, text="Livello Qualità (resample.quality, da 0 a 14 — default 4):", width=52).pack(side="left", padx=5)
+quality_spin = ttk.Spinbox(
+    f_q_row,
+    from_=0,
+    to=14,
+    width=6,
+    command=lambda: aggiorna_testo_spiegazione("resample.quality"),
+)
 quality_spin.set(14)
 quality_spin.pack(side="left", padx=5)
 quality_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.quality"))
 
-frame_soxr_adv = ttk.LabelFrame(tab_spa, text="Parametri Avanzati SoXr (phase-response & rolloff)")
-frame_soxr_adv.pack(fill="x", padx=10, pady=5)
-
-f_soxr_phase = ttk.Frame(frame_soxr_adv)
-f_soxr_phase.pack(fill="x", padx=10, pady=3)
-lbl_soxr_phase = ttk.Label(f_soxr_phase, text="Risposta di Fase (0.0 = Minima | 25.0 = Intermedia | 50.0 = Lineare):")
-lbl_soxr_phase.pack(side="left", padx=5)
-
-soxr_phase_spin = ttk.Spinbox(
-    f_soxr_phase,
-    from_=0.0,
-    to=100.0,
-    increment=5.0,
-    format="%.1f",
-    width=6,
-    command=lambda: aggiorna_testo_spiegazione("soxr.phase-response"),
-)
-soxr_phase_spin.set("0.0")
-soxr_phase_spin.pack(side="left", padx=5)
-soxr_phase_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("soxr.phase-response"))
-
-f_soxr_rolloff = ttk.Frame(frame_soxr_adv)
-f_soxr_rolloff.pack(fill="x", padx=10, pady=3)
-lbl_soxr_rolloff = ttk.Label(f_soxr_rolloff, text="Pendenza Filtro / Rolloff (small = Sharp | medium = Slow | none = Brickwall):")
-lbl_soxr_rolloff.pack(side="left", padx=5)
-
-soxr_rolloff_choices = ["small", "medium", "none"]
-soxr_rolloff_var = tk.StringVar(value="small")
-soxr_rolloff_cb = ttk.Combobox(
-    f_soxr_rolloff,
-    textvariable=soxr_rolloff_var,
-    values=soxr_rolloff_choices,
+f_win_row = ttk.Frame(frame_engine)
+f_win_row.pack(fill="x", padx=10, pady=4)
+ttk.Label(f_win_row, text="Funzione Finestra Filtro FIR (resample.window):", width=52).pack(side="left", padx=5)
+resample_window_choices = ["exp", "blackman", "kaiser"]
+resample_window_var = tk.StringVar(value="exp")
+resample_window_cb = ttk.Combobox(
+    f_win_row,
+    textvariable=resample_window_var,
+    values=resample_window_choices,
     state="readonly",
     width=12,
 )
-soxr_rolloff_cb.pack(side="left", padx=5)
-soxr_rolloff_cb.bind("<<ComboboxSelected>>", lambda e: aggiorna_testo_spiegazione("soxr.rolloff"))
-soxr_rolloff_cb.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("soxr.rolloff"))
+resample_window_cb.pack(side="left", padx=5)
+resample_window_cb.bind("<<ComboboxSelected>>", lambda e: aggiorna_testo_spiegazione("resample.window"))
+resample_window_cb.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.window"))
 
-frame_vol = ttk.LabelFrame(tab_spa, text="Controllo Soft Mixer e Volume di Sistema")
-frame_vol.pack(fill="x", padx=10, pady=5)
+f_cut_row = ttk.Frame(frame_engine)
+f_cut_row.pack(fill="x", padx=10, pady=4)
+ttk.Label(f_cut_row, text="Frequenza di Taglio / Roll-off (resample.cutoff, da 0.50 a 1.00):", width=52).pack(side="left", padx=5)
+resample_cutoff_spin = ttk.Spinbox(
+    f_cut_row,
+    from_=0.50,
+    to=1.00,
+    increment=0.01,
+    format="%.2f",
+    width=6,
+    command=lambda: aggiorna_testo_spiegazione("resample.cutoff"),
+)
+resample_cutoff_spin.set("0.95")
+resample_cutoff_spin.pack(side="left", padx=5)
+resample_cutoff_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.cutoff"))
 
-var_sys_vol_active = tk.BooleanVar(value=False)  # False per default (disabilitato)
-canvas_vol, led_vol = crea_riga_con_led(frame_vol, "Abilita Soft Mixer ALSA e Volume (spa.api.alsa.soft-mixer & api.alsa.soft-mixer = true)", var_sys_vol_active, None, "soft-mixer")
+f_taps_row = ttk.Frame(frame_engine)
+f_taps_row.pack(fill="x", padx=10, pady=4)
+ttk.Label(f_taps_row, text="Lunghezza Filtro / Taps (resample.n-taps, 0 = automatico):", width=52).pack(side="left", padx=5)
+resample_ntaps_spin = ttk.Spinbox(
+    f_taps_row,
+    from_=0,
+    to=2048,
+    increment=16,
+    width=6,
+    command=lambda: aggiorna_testo_spiegazione("resample.n-taps"),
+)
+resample_ntaps_spin.set("0")
+resample_ntaps_spin.pack(side="left", padx=5)
+resample_ntaps_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.n-taps"))
 
-frame_min_int = ttk.LabelFrame(tab_spa, text="Opzioni per Minimo Intervento (Bypass / Bit-Perfect)")
+frame_min_int = ttk.LabelFrame(tab_spa, text="Controllo Percorso Segnale & Minimo Intervento (Bypass / Bit-Perfect)")
 frame_min_int.pack(fill="x", padx=10, pady=5)
 
 var_res_active = tk.BooleanVar(value=True)
+var_lock_vol_active = tk.BooleanVar(value=True)
 var_mix_active = tk.BooleanVar(value=False)
 var_upmix_active = tk.BooleanVar(value=False)
-var_dont_remix_active = tk.BooleanVar(value=True)
 
-canvas_res, led_res = crea_riga_con_led(frame_min_int, "Resampler attivo (Esegue conversione se i clock differiscono)", var_res_active, None, "spa.resample.disable")
-canvas_mix, led_mix = crea_riga_con_led(frame_min_int, "Mixer Canali attivo (Abilita elaborazione matrice canali)", var_mix_active, None, "spa.channelmix.disable")
-canvas_up, led_up = crea_riga_con_led(frame_min_int, "Upmixing Stereo attivo (Espande l'audio su più canali)", var_upmix_active, None, "spa.channelmix.upmix")
-canvas_dont_remix, led_dont_remix = crea_riga_con_led(frame_min_int, "Prevenzione Rimappaggio Flussi attiva (Forza canali nativi)", var_dont_remix_active, None, "stream.dont-remix")
+canvas_res, led_res = crea_riga_con_led(
+    frame_min_int,
+    "Resampler SPA attivo (disattiva per bypass totale resample.disable = true)",
+    var_res_active,
+    None,
+    "resample.disable",
+)
+canvas_lock_vol, led_lock_vol = crea_riga_con_led(
+    frame_min_int,
+    "Blocco Volume Channelmix & Monitor (channelmix.lock-volume = true / monitor.channel-volumes = false)",
+    var_lock_vol_active,
+    None,
+    "channelmix.lock-volume",
+)
+canvas_mix, led_mix = crea_riga_con_led(
+    frame_min_int,
+    "Mixer Canali attivo (disattiva per bypass matrice channelmix.disable = true)",
+    var_mix_active,
+    None,
+    "channelmix.disable",
+)
+canvas_up, led_up = crea_riga_con_led(
+    frame_min_int,
+    "Upmixing Stereo attivo (channelmix.upmix = true)",
+    var_upmix_active,
+    None,
+    "channelmix.upmix",
+)
 
 # --- TAB 2: CLOCK & FAMIGLIE RATES ---
 tab_clock = ttk.Frame(notebook)
 notebook.add(tab_clock, text="Clock & Famiglie Rate")
 
-lbl_clock_desc = tk.Label(tab_clock, text="Selezione delle frequenze di campionamento PCM collegate ai quarzi PLL del DAC", font=("Arial", 10, "bold"))
+lbl_clock_desc = tk.Label(
+    tab_clock,
+    text="Selezione delle frequenze di campionamento PCM collegate ai quarzi PLL del DAC",
+    font=("Arial", 10, "bold"),
+)
 lbl_clock_desc.pack(anchor="w", padx=10, pady=5)
 
 frame_families = ttk.Frame(tab_clock)
@@ -966,7 +839,11 @@ btn_reset_q.pack(anchor="e", padx=10, pady=5)
 tab_dither = ttk.Frame(notebook)
 notebook.add(tab_dither, text="Gestione Dither")
 
-lbl_dither_desc = tk.Label(tab_dither, text="Configurazione dei metodi di dithering PipeWire per modalità bit (dither.method)", font=("Arial", 10, "bold"))
+lbl_dither_desc = tk.Label(
+    tab_dither,
+    text="Configurazione dei metodi di dithering PipeWire per modalità bit (dither.method)",
+    font=("Arial", 10, "bold"),
+)
 lbl_dither_desc.pack(anchor="w", padx=10, pady=5)
 
 frame_dither_opts = ttk.LabelFrame(tab_dither, text="Selezioni Metodo Dither per Profondità di Bit")
@@ -978,7 +855,7 @@ dither_choices = ["none", "rectangular", "triangular", "triangular-hf", "wannama
 def create_dither_selector(parent, label_text, default_val):
     f = ttk.Frame(parent)
     f.pack(fill="x", padx=5, pady=5)
-    lbl = ttk.Label(f, text=label_text, width=30)
+    lbl = ttk.Label(f, text=label_text, width=35)
     lbl.pack(side="left", padx=5)
     var = tk.StringVar(value=default_val)
     cb = ttk.Combobox(f, textvariable=var, values=dither_choices, state="readonly", width=20)
@@ -988,9 +865,9 @@ def create_dither_selector(parent, label_text, default_val):
     return var
 
 
-dither_16_var = create_dither_selector(frame_dither_opts, "Formati 16-bit (S16LE / F16LE):", "none")
-dither_24_var = create_dither_selector(frame_dither_opts, "Formati 24-bit (S24LE / S24_32LE / F24LE):", "none")
-dither_32_var = create_dither_selector(frame_dither_opts, "Formati 32/64-bit (S32LE / F32LE / F64LE):", "none")
+dither_16_var = create_dither_selector(frame_dither_opts, "Formati 16-bit (S16LE):", "none")
+dither_24_var = create_dither_selector(frame_dither_opts, "Formati 24-bit (S24LE / S24_32LE):", "none")
+dither_32_var = create_dither_selector(frame_dither_opts, "Formati 32-bit / Float (S32LE / F32LE):", "none")
 
 # --- TAB 5: ⚓ AGGRO: VIRTUAL SINK ---
 tab_vs = ttk.Frame(notebook)
@@ -1092,23 +969,33 @@ lbl_vs_params = tk.Label(
 )
 lbl_vs_params.pack(fill="x", padx=10, pady=6)
 
-# --- TAB 6: SALVATAGGIO, RIPRISTINO E GESTIONE MOTORI ---
+# --- TAB 6: SALVATAGGIO, RIPRISTINO E RIMOZIONE ---
 tab_control = ttk.Frame(notebook)
 notebook.add(tab_control, text="Salvataggio & Gestione")
 
-lbl_ctrl_desc = tk.Label(tab_control, text="Gestione file di configurazione, backup e riavvio dei servizi audio", font=("Arial", 10, "bold"))
+lbl_ctrl_desc = tk.Label(
+    tab_control,
+    text="Salvataggio sincronizzato (Server + Client + Pulse), backup, rimozione e riavvio servizi",
+    font=("Arial", 10, "bold"),
+)
 lbl_ctrl_desc.pack(anchor="center", pady=10)
 
-btn_save = ttk.Button(tab_control, text="Salva Configurazione su File", command=scrivi_configurazione)
-btn_save.pack(anchor="center", pady=5)
+frame_ctrl_btns = ttk.Frame(tab_control)
+frame_ctrl_btns.pack(anchor="center", pady=5)
 
-btn_restore = ttk.Button(tab_control, text="Reinstalla File di Base (da Backup)", command=ripristina_da_backup)
-btn_restore.pack(anchor="center", pady=5)
+btn_save = ttk.Button(frame_ctrl_btns, text="Salva & Aggiorna (3 Link)", command=scrivi_configurazione)
+btn_save.pack(side="left", padx=6)
+
+btn_restore = ttk.Button(frame_ctrl_btns, text="Ripristina da Backup", command=ripristina_da_backup)
+btn_restore.pack(side="left", padx=6)
+
+btn_remove = ttk.Button(frame_ctrl_btns, text="Rimuovi Configurazione (3 Link)", command=rimuovi_configurazione)
+btn_remove.pack(side="left", padx=6)
 
 btn_restart = ttk.Button(tab_control, text="Riavvia PipeWire, Pulse & WirePlumber", command=riavvia_motori_audio)
-btn_restart.pack(anchor="center", pady=10)
+btn_restart.pack(anchor="center", pady=12)
 
-lbl_info = tk.Label(tab_control, text=f"File attivo gestito in:\n{CONFIG_PATH}", font=("Arial", 9, "italic"), fg="gray")
+lbl_info = tk.Label(tab_control, text="", font=("Arial", 9, "italic"), fg="#444444", justify="left")
 lbl_info.pack(anchor="center", pady=5)
 
 # --- RIQUADRO FISSO CONDIVISO PER LE SPIEGAZIONI DINAMICHE ---
@@ -1120,11 +1007,12 @@ txt_exp.pack(fill="both", expand=True, padx=5, pady=5)
 
 txt_exp.insert(
     "1.0",
-    "Benvenuto in Aggro Fortezza - Audio Control Center.\n"
+    "Benvenuto in Aggro Fortezza - Audio Control Center (SPA Reale).\n"
     "Seleziona o clicca una qualsiasi opzione tra i comandi e le schede per visualizzare in questo riquadro "
-    "la spiegazione tecnica dettagliata ed esaustiva di cosa l'opzione sta compiendo sul motore audio di sistema.",
+    "la spiegazione tecnica dettagliata dei parametri effettivamente supportati da PipeWire.",
 )
 txt_exp.config(state="disabled")
+
 
 def carica_configurazione_esistente():
     if not os.path.exists(CONFIG_PATH):
@@ -1133,27 +1021,26 @@ def carica_configurazione_esistente():
         with open(CONFIG_PATH, "r") as f:
             testo = f.read()
 
-        m_method = re.search(r'resample\.method\s*=\s*"([^"]+)"', testo)
-        if m_method and m_method.group(1) in ("soxr", "speex"):
-            resample_var.set(m_method.group(1))
-
-        m_qual = re.search(r'resample\.quality\s*=\s*(\d+)', testo)
+        m_qual = re.search(r"resample\.quality\s*=\s*(\d+)", testo)
         if m_qual:
             quality_spin.set(m_qual.group(1))
 
-        m_phase = re.search(r'resample\.soxr\.phase-response\s*=\s*([0-9]+(?:\.[0-9]+)?)', testo)
-        if m_phase:
-            val_phase = m_phase.group(1)
-            if "." not in val_phase:
-                val_phase = f"{val_phase}.0"
-            soxr_phase_spin.set(val_phase)
+        m_win = re.search(r'resample\.window\s*=\s*"([^"]+)"', testo)
+        if m_win and m_win.group(1) in resample_window_choices:
+            resample_window_var.set(m_win.group(1))
 
-        m_rolloff = re.search(r'resample\.soxr\.rolloff\s*=\s*"([^"]+)"', testo)
-        if m_rolloff and m_rolloff.group(1) in soxr_rolloff_choices:
-            soxr_rolloff_var.set(m_rolloff.group(1))
+        m_cut = re.search(r"resample\.cutoff\s*=\s*([0-9]+(?:\.[0-9]+)?)", testo)
+        if m_cut:
+            val_cut = m_cut.group(1)
+            if "." not in val_cut:
+                val_cut = f"{val_cut}.0"
+            resample_cutoff_spin.set(val_cut)
 
-        m_rates = re.search(r'default\.clock\.allowed-rates\s*=\s*\[([^\]]+)\]', testo)
+        m_taps = re.search(r"resample\.n-taps\s*=\s*(\d+)", testo)
+        if m_taps:
+            resample_ntaps_spin.set(m_taps.group(1))
 
+        m_rates = re.search(r"default\.clock\.allowed-rates\s*=\s*\[([^\]]+)\]", testo)
         if m_rates:
             attivi = [r.strip() for r in m_rates.group(1).split(",")]
             var_44100.set("44100" in attivi)
@@ -1166,35 +1053,31 @@ def carica_configurazione_esistente():
             var_384000.set("384000" in attivi)
 
         for key, entry in [
-            (r'default\.clock\.quantum\s*=\s*(\d+)', ent_quantum),
-            (r'default\.clock\.min-quantum\s*=\s*(\d+)', ent_min_quantum),
-            (r'default\.clock\.max-quantum\s*=\s*(\d+)', ent_max_quantum),
-            (r'default\.clock\.quantum-limit\s*=\s*(\d+)', ent_limit_quantum),
+            (r"default\.clock\.quantum\s*=\s*(\d+)", ent_quantum),
+            (r"default\.clock\.min-quantum\s*=\s*(\d+)", ent_min_quantum),
+            (r"default\.clock\.max-quantum\s*=\s*(\d+)", ent_max_quantum),
+            (r"default\.clock\.quantum-limit\s*=\s*(\d+)", ent_limit_quantum),
         ]:
             m_q = re.search(key, testo)
             if m_q:
                 entry.delete(0, tk.END)
                 entry.insert(0, m_q.group(1))
 
-        m_soft = re.search(r'api\.alsa\.soft-mixer\s*=\s*(true|false)', testo)
-        if m_soft:
-            var_sys_vol_active.set(m_soft.group(1) == "true")
-
-        m_res = re.search(r'resample\.disable\s*=\s*(true|false)', testo)
+        m_res = re.search(r"resample\.disable\s*=\s*(true|false)", testo)
         if m_res:
             var_res_active.set(m_res.group(1) == "false")
 
-        m_mix = re.search(r'channelmix\.disable\s*=\s*(true|false)', testo)
+        m_lock = re.search(r"channelmix\.lock-volume\s*=\s*(true|false)", testo)
+        if m_lock:
+            var_lock_vol_active.set(m_lock.group(1) == "true")
+
+        m_mix = re.search(r"channelmix\.disable\s*=\s*(true|false)", testo)
         if m_mix:
             var_mix_active.set(m_mix.group(1) == "false")
 
-        m_up = re.search(r'channelmix\.upmix\s*=\s*(true|false)', testo)
+        m_up = re.search(r"channelmix\.upmix\s*=\s*(true|false)", testo)
         if m_up:
             var_upmix_active.set(m_up.group(1) == "true")
-
-        m_remix = re.search(r'stream\.dont-remix\s*=\s*(true|false)', testo)
-        if m_remix:
-            var_dont_remix_active.set(m_remix.group(1) == "true")
 
         m_d16 = re.search(r'audio\.format\s*=\s*"S16LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
         if m_d16 and m_d16.group(1) in dither_choices:
@@ -1211,8 +1094,8 @@ def carica_configurazione_esistente():
     except Exception as e:
         print(f"Avviso lettura config esistente: {e}")
 
+
 carica_configurazione_esistente()
 aggiorna_led_stato()
 
 root.mainloop()
-
