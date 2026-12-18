@@ -62,7 +62,7 @@ sudo apt install python3 python3-tk pipewire pipewire-pulse wireplumber rtkit
 
 2. **Avvia l'applicazione:**
    ```bash
-   python3 nome_del_tuo_script.py
+   python3 aggro.py
    ```
    *(Non sono richiesti privilegi di `root`: il programma opera esclusivamente nelle directory utente sotto `~/.config/pipewire/`).*
 
@@ -70,16 +70,16 @@ sudo apt install python3 python3-tk pipewire pipewire-pulse wireplumber rtkit
 
 ## 📂 Struttura dei File Gestiti
 
-Al primo avvio e al salvataggio, **Aggro Fortezza** gestisce e sincronizza automaticamente i seguenti percorsi sotto `~/.config/pipewire/`:
+Al primo avvio, **Aggro Fortezza** inizializza automaticamente la configurazione principale, il backup, i link simbolici e il Virtual Sink sotto `~/.config/pipewire/`. Il file per **JACK**, invece, non viene creato all'apertura ma viene generato su richiesta abilitando l'apposita opzione nella scheda **Clock Quantum** e salvando (oppure tramite ripristino da backup):
 
 | Percorso | Descrizione |
 | :--- | :--- |
-| `pipewire.conf.d/99-aggro-fortezza.conf` | File di configurazione principale del server (`context.properties`, `stream.properties`, moduli RT e `stream.rules`). |
+| `pipewire.conf.d/99-aggro-fortezza.conf` | File di configurazione principale del server (`context.properties`, `stream.properties`, moduli RT e `stream.rules`), creato automaticamente al primo avvio. |
 | `client.conf.d/99-aggro-fortezza.conf` | Link simbolico sincronizzato automaticamente per i client nativi PipeWire. |
 | `pipewire-pulse.conf.d/99-aggro-fortezza.conf` | Link simbolico sincronizzato automaticamente per il layer di compatibilità PulseAudio. |
-| `jack.conf.d/99-aggro-fortezza.conf` | Configurazione dedicata ai client JACK (`jack.properties`, `node.latency`, `node.lock-quantum`, `jack.self-connect-mode`). |
-| `pipewire.conf.d/99-aggro-fortezza.conf.bak` | Copia di sicurezza della configurazione base, utilizzabile per il ripristino d'emergenza. |
-| `pipewire.conf.d/10-virtual-sink.conf` | Definizione del nodo virtuale `AGGRO.VirtualSink` (`support.null-audio-sink`) quando attivo. |
+| `jack.conf.d/99-aggro-fortezza.conf` | Configurazione dedicata ai client JACK (`jack.properties`, `node.latency`, `node.lock-quantum`, `jack.self-connect-mode`). Viene generata solo attivando l'opzione JACK in **Clock Quantum** e salvando (o durante il ripristino dal backup). |
+| `pipewire.conf.d/99-aggro-fortezza.conf.bak` | Copia di sicurezza della configurazione base, creata al primo avvio per il ripristino d'emergenza. |
+| `pipewire.conf.d/10-virtual-sink.conf` | Definizione del nodo virtuale `AGGRO.VirtualSink` (`support.null-audio-sink`) quando attivo (inizializzato al primo avvio se assente). |
 | `pipewire.conf.d/10-virtual-sink.disable` | File del sink virtuale rinominato quando disattivato (ignorato da PipeWire). |
 
 ---
@@ -100,7 +100,7 @@ L'applicazione è organizzata in **6 schede principali** più un pannello inferi
 ## ⚠️ Note Tecniche e Avvertenze
 
 * **Priorità Real-Time (`rtkit`):** La configurazione imposta `nice.level = -15` e `rt.prio = 85` per il modulo `libpipewire-module-rt` e per i client JACK. Assicurati che il tuo utente sia autorizzato a richiedere priorità real-time tramite `rtkit-daemon`.
-* **Parametri FIR Spinti (`quality = 14` & `cutoff` vicino a `1.0`):** L'uso di `resample.quality = 14` con `resample.cutoff` elevato genera filtri FIR molto lunghi. Oltre a richiedere più risorse CPU, un taglio molto ripido a ridosso di Nyquist può aumentare il *pre/post-ringing* simmetrico sui transienti acuti; riduci `resample.cutoff` (es. `0.85 - 0.90`) o `resample.n-taps` se preferisci una risposta all'impulso più corta.
+* **Parametri FIR Spinti (`quality = 14` & `cutoff` vicino a `1.0`):** L'uso di `resample.quality = 14` combinata con `resample.cutoff` elevato genera filtri FIR molto lunghi. Oltre a richiedere più risorse CPU, un taglio molto ripido a ridosso di Nyquist può aumentare il *pre/post-ringing* simmetrico sui transienti acuti; riduci `resample.cutoff` (es. `0.85 - 0.90`) o `resample.n-taps` se preferisci una risposta all'impulso più corta.
 * **Applicazione delle modifiche:** Dopo aver salvato la configurazione, clicca su **"Riavvia PipeWire, Pulse & WirePlumber"** per applicare le modifiche al server. I client **JACK** già in esecuzione (come **BUTT**) devono essere chiusi e riaperti per rileggere `jack.conf.d`.
 
 ---
