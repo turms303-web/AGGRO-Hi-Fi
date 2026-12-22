@@ -4,41 +4,34 @@ import subprocess
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-# Percorsi dei file di configurazione, link client/pulse e backup
+# Percorsi dei file di configurazione (Server, Client, Pulse, JACK, WirePlumber) e backup
 BASE_PW_DIR = os.path.expanduser("~/.config/pipewire")
+BASE_WP_DIR = os.path.expanduser("~/.config/wireplumber")
 CONFIG_DIR = os.path.join(BASE_PW_DIR, "pipewire.conf.d")
 CLIENT_DIR = os.path.join(BASE_PW_DIR, "client.conf.d")
 PULSE_DIR = os.path.join(BASE_PW_DIR, "pipewire-pulse.conf.d")
+JACK_DIR = os.path.join(BASE_PW_DIR, "jack.conf.d")
+WP_CONF_DIR = os.path.join(BASE_WP_DIR, "wireplumber.conf.d")
 
 CONFIG_FILENAME = "99-aggro-fortezza.conf"
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILENAME)
 CLIENT_LINK_PATH = os.path.join(CLIENT_DIR, CONFIG_FILENAME)
 PULSE_LINK_PATH = os.path.join(PULSE_DIR, CONFIG_FILENAME)
-JACK_DIR = os.path.join(BASE_PW_DIR, "jack.conf.d")
 JACK_CONFIG_PATH = os.path.join(JACK_DIR, CONFIG_FILENAME)
+WP_VIRTUAL_SINK_RULE_PATH = os.path.join(WP_CONF_DIR, "99-aggro-virtual-sink.conf")
 BACKUP_PATH = os.path.join(CONFIG_DIR, "99-aggro-fortezza.conf.bak")
+INIT_MARKER_PATH = os.path.join(BASE_PW_DIR, ".aggro-fortezza-initialized")
 
 # Percorsi per ⚓ AGGRO: Virtual Sink
 VIRTUAL_SINK_ACTIVE_PATH = os.path.join(CONFIG_DIR, "10-virtual-sink.conf")
 VIRTUAL_SINK_DISABLED_PATH = os.path.join(CONFIG_DIR, "10-virtual-sink.disable")
 
 
-def sincronizza_links():
-    """Crea o aggiorna automaticamente i link simbolici in client.conf.d e pipewire-pulse.conf.d."""
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    os.makedirs(CLIENT_DIR, exist_ok=True)
-    os.makedirs(PULSE_DIR, exist_ok=True)
+def rimuovi_se_esiste(percorso):
+    if os.path.lexists(percorso):
+        os.remove(percorso)
 
-    if not os.path.exists(CONFIG_PATH):
-        return
-
-    for link_path in (CLIENT_LINK_PATH, PULSE_LINK_PATH):
-        if os.path.lexists(link_path):
-            os.remove(link_path)
-        os.symlink(CONFIG_PATH, link_path)
-
-
-def genera_contenuto_virtual_sink(priority_driver="2000"):
+def genera_contenuto_virtual_sink(priority_driver="2000", resample_disable="false"):
     return f"""context.objects = [
     {{
         factory = adapter
@@ -62,14 +55,55 @@ def genera_contenuto_virtual_sink(priority_driver="2000"):
             }}
 
             node.props = {{
-                object.role            = "output"
+                media.role             = "Production"
                 accessibility.can-mute = true
-                resample.disable       = false
+                resample.disable       = {resample_disable}
+                priority.driver        = {priority_driver}
                 priority.session       = {priority_driver}
             }}
         }}
     }}
 ]
+"""
+
+
+def genera_contenuto_wp_virtual_sink(priority_driver="2000"):
+    return f"""# --- 🧬 ⚓ AGGRO DIGITAL: REGOLA WIREPLUMBER MASTER CLOCK ---
+node.rules = [
+    {{
+        matches = [
+            {{
+                node.name = "AGGRO.VirtualSink"
+            }}
+        ]
+        actions = {{
+            update-props = {{
+                priority.driver  = {priority_driver}
+                priority.session = {priority_driver}
+                node.passive     = false
+            }}
+        }}
+    }}
+]
+"""
+
+
+def genera_contenuto_client(stream_props_block):
+    return f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE CLIENT NATIVI PIPEWIRE ---
+{stream_props_block}
+"""
+
+
+def genera_contenuto_pulse(q_val="1024", min_q="1024", max_q="4096", stream_props_block=""):
+    return f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE PIPEWIRE-PULSE ---
+pulse.properties = {{
+    pulse.min.req     = {min_q}/48000
+    pulse.default.req = {q_val}/48000
+    pulse.min.quantum = {min_q}/48000
+    pulse.max.quantum = {max_q}/48000
+}}
+
+{stream_props_block}
 """
 
 
@@ -107,14 +141,21 @@ DETTAGLI_TECNICI = {
         "- kaiser: finestra parametrica ad alte prestazioni che consente di bilanciare con precisione banda passante "
         "e attenuazione fuori banda."
     ),
+    "resample.kaiser": (
+        "• Parametri Avanzati Finestra Kaiser (resample.param.kaiser.*):\n"
+        "Attivi solo quando resample.window = \"kaiser\" (0 = valore automatico calcolato da PipeWire):\n"
+        "- transition-bandwidth: larghezza della banda di transizione (valori più ampi ammorbidiscono la pendenza e riducono il ringing).\n"
+        "- stopband-attenuation: attenuazione fuori banda in dB (valori più moderati accorciano la risposta all'impulso)."
+    ),
+
     "resample.cutoff": (
         "• Frequenza di Taglio / Roll-off (resample.cutoff, da 0.0 a 1.0):\n"
         "Controlla il punto normalizzato di intervento del filtro passa-basso antialiasing rispetto alla frequenza di Nyquist.\n"
-        "- Valori vicini a 1.0 (es. 0.95 - 0.99): taglio ripido a ridosso di Nyquist (massima estensione in frequenza, "
-        "maggiore ringing temporale).\n"
-        "- Valori ridotti (es. 0.85 - 0.90): roll-off più dolce e anticipato che accorcia la risposta all'impulso, "
-        "riducendo sensibilmente il ringing sui transienti."
+        "- 0.00 (Consigliato / Automatico): lascia a PipeWire il cutoff predefinito calcolato in base a resample.quality.\n"
+        "- Valori vicini a 1.0 (es. 0.95 - 0.99): taglio ripido a ridosso di Nyquist (maggiore ringing temporale).\n"
+        "- Valori bassi forzati (es. 0.50): tagliano anticipatamente le alte frequenze e introducono ringing attorno al punto di taglio."
     ),
+
     "resample.n-taps": (
         "• Lunghezza del Filtro / Numero di Taps (resample.n-taps):\n"
         "Imposta manualmente il numero di coefficienti (taps) del filtro FIR polifase del resampler SPA "
@@ -175,10 +216,12 @@ DETTAGLI_TECNICI = {
         "Crea un sink audio virtuale basato su adapter + support.null-audio-sink denominato AGGRO.VirtualSink.\n"
         "- Attivo (.conf): il file è letto da PipeWire; con node.passive = false rimane attivo e stabile.\n"
         "- Disattivato (.disable): il file viene rinominato con estensione .disable così PipeWire lo ignora.\n"
+        "- Resampler nodo (node.props.resample.disable): sincronizzato automaticamente con la casella del Resampler SPA.\n"
         "- Selezione Master Clock (priority.driver):\n"
         "  • Virtual Sink (2000): forza AGGRO.VirtualSink come clock master attivo del grafo.\n"
         "  • Scheda Audio Interna (100): lascia che la scheda audio hardware funga da clock master."
     ),
+
     "jack": (
         "• Configurazione Client JACK (jack.conf.d / jack.properties):\n"
         "Applicata alle applicazioni che comunicano con PipeWire tramite pw-jack o le librerie pipewire-jack "
@@ -190,14 +233,53 @@ DETTAGLI_TECNICI = {
         "ignore-external, fail-all, ignore-all).\n"
         "Nota: i client JACK già avviati (come BUTT) vanno chiusi e riaperti per leggere le modifiche."
     ),
+    "preset-streaming-48k": (
+        "• Preset Streaming 48 kHz (Zero Ringing):\n"
+        "Configura in un clic i parametri coerenti per la catena Strawberry → AGGRO.VirtualSink → BUTT a 48 kHz:\n"
+        "- Resampler SPA morbido: resample.quality = 4, resample.window = \"exp\", resample.cutoff = 0.00, n-taps = 0.\n"
+        "- Clock bloccato sulla famiglia nativa Opus/streaming: solo 48000 Hz attivo.\n"
+        "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
+    ),
 }
+
+def costruisci_blocco_stream_properties(
+    selected_quality="4",
+    res_dis="false",
+    selected_window="exp",
+    selected_cutoff="0.0",
+    selected_ntaps="0",
+    kaiser_lines="",
+    mix_dis="true",
+    lock_vol_val="true",
+    upmix_val="false",
+    monitor_vol_val="false",
+    d24="none",
+):
+    return f"""stream.properties = {{
+    # 2. RESAMPLER NATIVO SPA
+    resample.quality             = {selected_quality}
+    resample.disable             = {res_dis}
+    resample.window              = "{selected_window}"
+    resample.cutoff              = {selected_cutoff}
+    resample.n-taps              = {selected_ntaps}{kaiser_lines}
+
+    # 3. CHANNELMIX & VOLUME PURO
+    channelmix.disable           = {mix_dis}
+    channelmix.lock-volume       = {lock_vol_val}
+    channelmix.normalize         = false
+    channelmix.mix-lfe           = false
+    channelmix.upmix             = {upmix_val}
+    monitor.channel-volumes      = {monitor_vol_val}
+    dither.method                = "{d24}"
+}}"""
 
 
 def genera_contenuto_default():
-    return """# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (PULITA) ---
+    stream_block = costruisci_blocco_stream_properties()
+    return f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE SERVER PIPEWIRE (PULITA) ---
 # Ottimizzato per: Kubuntu 26.04 LTS | Parametri reali PipeWire SPA
 
-context.properties = {
+context.properties = {{
     # 1. TIMING E BUFFERING
     default.clock.rate           = 48000
     default.clock.allowed-rates  = [ 48000 ]
@@ -206,70 +288,81 @@ context.properties = {
     default.clock.max-quantum    = 4096
     default.clock.quantum-limit  = 8192
     node.autoconnect             = true
-}
+}}
 
-stream.properties = {
-    # 2. RESAMPLER NATIVO SPA
-    resample.quality             = 14
-    resample.disable             = false
-    resample.window              = "exp"
-    resample.cutoff              = 0.95
-    resample.n-taps              = 0
+{stream_block}
 
-    # 3. CHANNELMIX & VOLUME PURO
-    channelmix.disable           = true
-    channelmix.lock-volume       = true
-    channelmix.normalize         = false
-    channelmix.mix-lfe           = false
-    channelmix.upmix             = false
-    monitor.channel-volumes      = false
-    dither.method                = "none"
-}
-
-context.modules = [
-    { name = libpipewire-module-rt args = { nice.level = -15 rt.prio = 85 } }
-]
-
-# --- 🎯 REGOLE DI STREAM: DITHER PER PROFONDITÀ DI BIT ---
-stream.rules = [
-    {
-        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S16LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S24LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S24_32LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Stream/Output/Audio" audio.format = "S32LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    },
-    {
-        matches = [ { media.class = "Stream/Output/Audio" audio.format = "F32LE" } ]
-        actions = { update-props = { dither.method = "none" } }
-    }
+# --- 🎯 REGOLE NODI SINK: DITHER PER PROFONDITÀ DI BIT IN USCITA ---
+node.rules = [
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S16LE" }} ]
+        actions = {{ update-props = {{ dither.method = "none" }} }}
+    }},
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S24LE" }} ]
+        actions = {{ update-props = {{ dither.method = "none" }} }}
+    }},
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S24_32LE" }} ]
+        actions = {{ update-props = {{ dither.method = "none" }} }}
+    }},
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S32LE" }} ]
+        actions = {{ update-props = {{ dither.method = "none" }} }}
+    }},
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "F32LE" }} ]
+        actions = {{ update-props = {{ dither.method = "none" }} }}
+    }},
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "F64LE" }} ]
+        actions = {{ update-props = {{ dither.method = "none" }} }}
+    }}
 ]
 """
 
 
+def sincronizza_regola_wireplumber(attivo, priority_driver="2000"):
+    if attivo:
+        os.makedirs(WP_CONF_DIR, exist_ok=True)
+        with open(WP_VIRTUAL_SINK_RULE_PATH, "w") as f:
+            f.write(genera_contenuto_wp_virtual_sink(priority_driver))
+    else:
+        rimuovi_se_esiste(WP_VIRTUAL_SINK_RULE_PATH)
+
+
 def inizializza_ambiente():
     try:
+        os.makedirs(BASE_PW_DIR, exist_ok=True)
         os.makedirs(CONFIG_DIR, exist_ok=True)
+        os.makedirs(CLIENT_DIR, exist_ok=True)
+        os.makedirs(PULSE_DIR, exist_ok=True)
+        os.makedirs(WP_CONF_DIR, exist_ok=True)
+
         contenuto_base = genera_contenuto_default()
-        if not os.path.exists(CONFIG_PATH):
-            with open(CONFIG_PATH, "w") as f:
-                f.write(contenuto_base)
         if not os.path.exists(BACKUP_PATH):
             with open(BACKUP_PATH, "w") as f:
                 f.write(contenuto_base)
-        sincronizza_links()
-        if not os.path.exists(VIRTUAL_SINK_ACTIVE_PATH) and not os.path.exists(VIRTUAL_SINK_DISABLED_PATH):
-            with open(VIRTUAL_SINK_ACTIVE_PATH, "w") as f:
-                f.write(genera_contenuto_virtual_sink("2000"))
+
+        if not os.path.exists(INIT_MARKER_PATH):
+            if not os.path.exists(CONFIG_PATH):
+                with open(CONFIG_PATH, "w") as f:
+                    f.write(contenuto_base)
+            stream_block = costruisci_blocco_stream_properties()
+            if not os.path.exists(CLIENT_LINK_PATH):
+                with open(CLIENT_LINK_PATH, "w") as f:
+                    f.write(genera_contenuto_client(stream_block))
+            if not os.path.exists(PULSE_LINK_PATH):
+                with open(PULSE_LINK_PATH, "w") as f:
+                    f.write(genera_contenuto_pulse("1024", "1024", "4096", stream_block))
+            if not os.path.exists(VIRTUAL_SINK_ACTIVE_PATH) and not os.path.exists(VIRTUAL_SINK_DISABLED_PATH):
+                with open(VIRTUAL_SINK_ACTIVE_PATH, "w") as f:
+                    f.write(genera_contenuto_virtual_sink("2000", "false"))
+                sincronizza_regola_wireplumber(True, "2000")
+            with open(INIT_MARKER_PATH, "w") as f:
+                f.write("initialized\n")
+        else:
+            sincronizza_regola_wireplumber(os.path.exists(VIRTUAL_SINK_ACTIVE_PATH), rileva_master_clock_valore())
     except Exception as e:
         messagebox.showerror("Errore Critico", f"Impossibile inizializzare file e directory:\n{e}")
 
@@ -278,7 +371,7 @@ def is_virtual_sink_active():
     return os.path.exists(VIRTUAL_SINK_ACTIVE_PATH)
 
 
-def rileva_master_clock_iniziale():
+def rileva_master_clock_valore():
     percorso = None
     if os.path.exists(VIRTUAL_SINK_ACTIVE_PATH):
         percorso = VIRTUAL_SINK_ACTIVE_PATH
@@ -291,18 +384,35 @@ def rileva_master_clock_iniziale():
                 contenuto = f.read()
             match = re.search(r"priority\.driver\s*=\s*(\d+)", contenuto)
             if match and int(match.group(1)) < 1000:
-                return "internal_card"
+                return "100"
         except Exception:
             pass
-    return "virtual_sink"
+    return "2000"
+
+
+def rileva_master_clock_iniziale():
+    return "internal_card" if rileva_master_clock_valore() == "100" else "virtual_sink"
 
 
 def get_priority_driver_value():
     return "2000" if master_clock_var.get() == "virtual_sink" else "100"
 
 
-def assicura_parametri_virtual_sink(contenuto, priority_driver):
-    testo = contenuto
+def get_resample_disable_value():
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r") as f:
+                m = re.search(r"resample\.disable\s*=\s*(true|false)", f.read())
+            if m:
+                return m.group(1)
+        except Exception:
+            pass
+    if "var_res_bypass" in globals():
+        return "true" if var_res_bypass.get() else "false"
+    return "false"
+
+def assicura_parametri_virtual_sink(contenuto, priority_driver, resample_disable="false"):
+    testo = contenuto.replace('object.role            = "output"', 'media.role             = "Production"')
     if re.search(r"priority\.driver\s*=\s*\d+", testo):
         testo = re.sub(r"priority\.driver\s*=\s*\d+", f"priority.driver        = {priority_driver}", testo)
     else:
@@ -311,12 +421,20 @@ def assicura_parametri_virtual_sink(contenuto, priority_driver):
             f"audio.position         = [ FL FR ]\n\n            priority.driver        = {priority_driver}\n            node.passive           = false",
         )
 
+    if re.search(r"resample\.disable\s*=\s*(true|false)", testo):
+        testo = re.sub(r"resample\.disable\s*=\s*(true|false)", f"resample.disable       = {resample_disable}", testo)
+    else:
+        testo = testo.replace(
+            'accessibility.can-mute = true',
+            f'accessibility.can-mute = true\n                resample.disable       = {resample_disable}',
+        )
+
     if re.search(r"priority\.session\s*=\s*\d+", testo):
         testo = re.sub(r"priority\.session\s*=\s*\d+", f"priority.session       = {priority_driver}", testo)
     else:
         testo = testo.replace(
-            "resample.disable       = false",
-            f"resample.disable       = false\n                priority.session       = {priority_driver}",
+            f"resample.disable       = {resample_disable}",
+            f"resample.disable       = {resample_disable}\n                priority.session       = {priority_driver}",
         )
 
     if re.search(r"node\.passive\s*=\s*(true|false)", testo):
@@ -329,6 +447,7 @@ def assicura_parametri_virtual_sink(contenuto, priority_driver):
 def salva_file_virtual_sink(percorso_destinazione):
     os.makedirs(CONFIG_DIR, exist_ok=True)
     prio_val = get_priority_driver_value()
+    res_dis_val = get_resample_disable_value()
     if os.path.exists(VIRTUAL_SINK_ACTIVE_PATH):
         with open(VIRTUAL_SINK_ACTIVE_PATH, "r") as f:
             contenuto = f.read()
@@ -336,11 +455,12 @@ def salva_file_virtual_sink(percorso_destinazione):
         with open(VIRTUAL_SINK_DISABLED_PATH, "r") as f:
             contenuto = f.read()
     else:
-        contenuto = genera_contenuto_virtual_sink(prio_val)
+        contenuto = genera_contenuto_virtual_sink(prio_val, res_dis_val)
 
-    contenuto = assicura_parametri_virtual_sink(contenuto, prio_val)
+    contenuto = assicura_parametri_virtual_sink(contenuto, prio_val, res_dis_val)
     with open(percorso_destinazione, "w") as f:
         f.write(contenuto)
+    sincronizza_regola_wireplumber(percorso_destinazione == VIRTUAL_SINK_ACTIVE_PATH, prio_val)
 
 
 def applica_master_clock_virtual_sink():
@@ -361,20 +481,22 @@ def imposta_stato_virtual_sink(attivo, mostra_avviso=True):
             if os.path.exists(VIRTUAL_SINK_DISABLED_PATH) and not os.path.exists(VIRTUAL_SINK_ACTIVE_PATH):
                 os.rename(VIRTUAL_SINK_DISABLED_PATH, VIRTUAL_SINK_ACTIVE_PATH)
             salva_file_virtual_sink(VIRTUAL_SINK_ACTIVE_PATH)
-            if os.path.exists(VIRTUAL_SINK_DISABLED_PATH) and os.path.exists(VIRTUAL_SINK_ACTIVE_PATH):
-                os.remove(VIRTUAL_SINK_DISABLED_PATH)
+            rimuovi_se_esiste(VIRTUAL_SINK_DISABLED_PATH)
             var_vs_active.set(True)
             aggiorna_stato_virtual_sink_ui()
             if mostra_avviso:
-                messagebox.showinfo("Virtual Sink Attivo", f"File attivato:\n{VIRTUAL_SINK_ACTIVE_PATH}")
+                messagebox.showinfo(
+                    "Virtual Sink Attivo",
+                    f"File attivato:\n{VIRTUAL_SINK_ACTIVE_PATH}\n\nRegola WirePlumber sincronizzata:\n{WP_VIRTUAL_SINK_RULE_PATH}",
+                )
         else:
             if os.path.exists(VIRTUAL_SINK_ACTIVE_PATH):
                 salva_file_virtual_sink(VIRTUAL_SINK_ACTIVE_PATH)
-                if os.path.exists(VIRTUAL_SINK_DISABLED_PATH):
-                    os.remove(VIRTUAL_SINK_DISABLED_PATH)
+                rimuovi_se_esiste(VIRTUAL_SINK_DISABLED_PATH)
                 os.rename(VIRTUAL_SINK_ACTIVE_PATH, VIRTUAL_SINK_DISABLED_PATH)
             else:
                 salva_file_virtual_sink(VIRTUAL_SINK_DISABLED_PATH)
+            sincronizza_regola_wireplumber(False)
             var_vs_active.set(False)
             aggiorna_stato_virtual_sink_ui()
             if mostra_avviso:
@@ -382,10 +504,27 @@ def imposta_stato_virtual_sink(attivo, mostra_avviso=True):
     except Exception as e:
         messagebox.showerror("Errore Virtual Sink", f"Impossibile aggiornare lo stato del Virtual Sink:\n{e}")
 
+def parse_int_clamped(raw_val, default_val, min_val, max_val):
+    try:
+        val = int(float(str(raw_val).strip()))
+    except (ValueError, TypeError):
+        val = default_val
+    return max(min_val, min(max_val, val))
+
+
+def parse_float_clamped(raw_val, default_val, min_val, max_val):
+    try:
+        val = float(str(raw_val).strip().replace(",", "."))
+    except (ValueError, TypeError):
+        val = default_val
+    return max(min_val, min(max_val, val))
+
 
 def ripristina_da_backup():
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
+        os.makedirs(CLIENT_DIR, exist_ok=True)
+        os.makedirs(PULSE_DIR, exist_ok=True)
         os.makedirs(JACK_DIR, exist_ok=True)
         backup_trovato = os.path.exists(BACKUP_PATH)
         if backup_trovato:
@@ -396,21 +535,34 @@ def ripristina_da_backup():
 
         with open(CONFIG_PATH, "w") as f:
             f.write(contenuto)
-        sincronizza_links()
+
+        stream_block = costruisci_blocco_stream_properties()
+        with open(CLIENT_LINK_PATH, "w") as fc:
+            fc.write(genera_contenuto_client(stream_block))
 
         m_q = re.search(r"default\.clock\.quantum\s*=\s*(\d+)", contenuto)
+        m_min = re.search(r"default\.clock\.min-quantum\s*=\s*(\d+)", contenuto)
+        m_max = re.search(r"default\.clock\.max-quantum\s*=\s*(\d+)", contenuto)
         m_r = re.search(r"default\.clock\.rate\s*=\s*(\d+)", contenuto)
+
         q_ripr = m_q.group(1) if m_q else "1024"
+        min_ripr = m_min.group(1) if m_min else "1024"
+        max_ripr = m_max.group(1) if m_max else "4096"
         r_ripr = m_r.group(1) if m_r else "48000"
+
+        with open(PULSE_LINK_PATH, "w") as fp:
+            fp.write(genera_contenuto_pulse(q_ripr, min_ripr, max_ripr, stream_block))
+
         with open(JACK_CONFIG_PATH, "w") as fj:
             fj.write(genera_contenuto_jack(q_val=q_ripr, base_rate=r_ripr, lock_quantum=True, self_connect="allow"))
 
         carica_configurazione_esistente()
+        applica_master_clock_virtual_sink()
         aggiorna_led_stato()
         if backup_trovato:
-            messagebox.showinfo("Ripristino", "Configurazione, 3 link e file JACK ripristinati dal backup!")
+            messagebox.showinfo("Ripristino", "Configurazioni Server, Client, Pulse e JACK ripristinate dal backup!")
         else:
-            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerati file di base, 3 link e file JACK.")
+            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerati file puliti Server, Client, Pulse e JACK.")
     except Exception as e:
         messagebox.showerror("Errore", f"Impossibile ripristinare il file:\n{e}")
 
@@ -418,12 +570,12 @@ def ripristina_da_backup():
 def rimuovi_configurazione():
     if not messagebox.askyesno(
         "Conferma Rimozione",
-        "Vuoi eliminare 99-aggro-fortezza.conf, i relativi collegamenti e la configurazione JACK?",
+        "Vuoi eliminare 99-aggro-fortezza.conf da Server, Client, Pulse, JACK e la regola WirePlumber?",
     ):
         return
     try:
         rimossi = []
-        for percorso in (CONFIG_PATH, CLIENT_LINK_PATH, PULSE_LINK_PATH, JACK_CONFIG_PATH):
+        for percorso in (CONFIG_PATH, CLIENT_LINK_PATH, PULSE_LINK_PATH, JACK_CONFIG_PATH, WP_VIRTUAL_SINK_RULE_PATH):
             if os.path.lexists(percorso):
                 os.remove(percorso)
                 rimossi.append(percorso)
@@ -432,60 +584,90 @@ def rimuovi_configurazione():
         if rimossi:
             messagebox.showinfo("Rimozione Completata", "Rimossi:\n" + "\n".join(rimossi))
         else:
-            messagebox.showinfo("Nessun File", "Nessun file attivo o link da rimuovere.")
+            messagebox.showinfo("Nessun File", "Nessun file attivo da rimuovere.")
     except Exception as e:
         messagebox.showerror("Errore Rimozione", f"Impossibile rimuovere i file:\n{e}")
 
 
 def scrivi_configurazione():
     try:
-        selected_quality = quality_spin.get().strip() or "14"
-        selected_window = resample_window_var.get() or "exp"
-        selected_cutoff = resample_cutoff_spin.get().strip() or "0.95"
-        if "." not in selected_cutoff:
-            selected_cutoff = f"{selected_cutoff}.0"
-        selected_ntaps = resample_ntaps_spin.get().strip() or "0"
+        q_int = parse_int_clamped(quality_spin.get(), 4, 0, 14)
+        quality_spin.set(q_int)
+        selected_quality = str(q_int)
 
-        rates = []
-        if var_44100.get():
-            rates.append("44100")
-        if var_88200.get():
-            rates.append("88200")
-        if var_176400.get():
-            rates.append("176400")
-        if var_352800.get():
-            rates.append("352800")
-        if var_48000.get():
-            rates.append("48000")
-        if var_96000.get():
-            rates.append("96000")
-        if var_192000.get():
-            rates.append("192000")
-        if var_384000.get():
-            rates.append("384000")
+        selected_window = resample_window_var.get() if resample_window_var.get() in resample_window_choices else "exp"
+        cutoff_float = parse_float_clamped(resample_cutoff_spin.get(), 0.0, 0.0, 1.0)
+        selected_cutoff = f"{cutoff_float:.2f}"
+        resample_cutoff_spin.set(selected_cutoff)
 
-        if not rates:
-            rates = ["48000"]
+        ntaps_int = parse_int_clamped(resample_ntaps_spin.get(), 0, 0, 2048)
+        resample_ntaps_spin.set(str(ntaps_int))
+        selected_ntaps = str(ntaps_int)
+
+        kaiser_lines = ""
+        if selected_window == "kaiser":
+            ktb_float = parse_float_clamped(kaiser_tb_spin.get(), 0.0, 0.0, 0.50)
+            ksa_float = parse_float_clamped(kaiser_sa_spin.get(), 0.0, 0.0, 200.0)
+            kaiser_tb_spin.set(f"{ktb_float:.2f}")
+            kaiser_sa_spin.set(str(int(ksa_float)))
+            if ktb_float > 0:
+                kaiser_lines += f"\n    resample.param.kaiser.transition-bandwidth = {ktb_float:.2f}"
+            if ksa_float > 0:
+                kaiser_lines += f"\n    resample.param.kaiser.stopband-attenuation = {int(ksa_float)}"
+
+        rates = get_selected_rates()
+        chosen_base = base_rate_var.get().strip()
+        if chosen_base not in rates:
+            chosen_base = "48000" if "48000" in rates else rates[0]
+            base_rate_var.set(chosen_base)
 
         rates_str = ", ".join(rates)
-        base_rate = rates[0]
+        base_rate = chosen_base
 
-        q_val = ent_quantum.get().strip() or "1024"
-        min_q = ent_min_quantum.get().strip() or "1024"
-        max_q = ent_max_quantum.get().strip() or "4096"
-        limit_q = ent_limit_quantum.get().strip() or "8192"
+        min_q_int = parse_int_clamped(ent_min_quantum.get(), 1024, 32, 8192)
+        q_int_val = parse_int_clamped(ent_quantum.get(), 1024, min_q_int, 8192)
+        max_q_int = parse_int_clamped(ent_max_quantum.get(), 4096, q_int_val, 16384)
+        limit_q_int = parse_int_clamped(ent_limit_quantum.get(), 8192, max_q_int, 32768)
 
-        res_dis = "false" if var_res_active.get() else "true"
-        mix_dis = "false" if var_mix_active.get() else "true"
-        upmix_val = "true" if var_upmix_active.get() else "false"
-        lock_vol_val = "true" if var_lock_vol_active.get() else "false"
-        monitor_vol_val = "false" if var_lock_vol_active.get() else "true"
+        for entry_w, val_w in (
+            (ent_min_quantum, str(min_q_int)),
+            (ent_quantum, str(q_int_val)),
+            (ent_max_quantum, str(max_q_int)),
+            (ent_limit_quantum, str(limit_q_int)),
+        ):
+            entry_w.delete(0, tk.END)
+            entry_w.insert(0, val_w)
+
+        q_val = str(q_int_val)
+        min_q = str(min_q_int)
+        max_q = str(max_q_int)
+        limit_q = str(limit_q_int)
+
+        res_dis = "true" if var_res_bypass.get() else "false"
+        mix_dis = "true" if var_mix_bypass.get() else "false"
+        upmix_val = "true" if (not var_mix_bypass.get() and var_upmix_active.get()) else "false"
+        lock_vol_val = "true" if (not var_mix_bypass.get() and var_lock_vol_active.get()) else "false"
+        monitor_vol_val = "false" if lock_vol_val == "true" else "true"
 
         d16 = dither_16_var.get()
         d24 = dither_24_var.get()
         d32 = dither_32_var.get()
 
-        config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE INTEGRALE (PULITA) ---
+        stream_props_block = costruisci_blocco_stream_properties(
+            selected_quality=selected_quality,
+            res_dis=res_dis,
+            selected_window=selected_window,
+            selected_cutoff=selected_cutoff,
+            selected_ntaps=selected_ntaps,
+            kaiser_lines=kaiser_lines,
+            mix_dis=mix_dis,
+            lock_vol_val=lock_vol_val,
+            upmix_val=upmix_val,
+            monitor_vol_val=monitor_vol_val,
+            d24=d24,
+        )
+
+        config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE SERVER PIPEWIRE (PULITA) ---
 # Ottimizzato per: Kubuntu 26.04 LTS | Parametri reali PipeWire SPA
 
 context.properties = {{
@@ -499,56 +681,51 @@ context.properties = {{
     node.autoconnect             = true
 }}
 
-stream.properties = {{
-    # 2. RESAMPLER NATIVO SPA
-    resample.quality             = {selected_quality}
-    resample.disable             = {res_dis}
-    resample.window              = "{selected_window}"
-    resample.cutoff              = {selected_cutoff}
-    resample.n-taps              = {selected_ntaps}
+{stream_props_block}
 
-    # 3. CHANNELMIX & VOLUME PURO
-    channelmix.disable           = {mix_dis}
-    channelmix.lock-volume       = {lock_vol_val}
-    channelmix.normalize         = false
-    channelmix.mix-lfe           = false
-    channelmix.upmix             = {upmix_val}
-    monitor.channel-volumes      = {monitor_vol_val}
-    dither.method                = "{d24}"
-}}
-
-context.modules = [
-    {{ name = libpipewire-module-rt args = {{ nice.level = -15 rt.prio = 85 }} }}
-]
-
-# --- 🎯 REGOLE DI STREAM: DITHER PER PROFONDITÀ DI BIT ---
-stream.rules = [
+# --- 🎯 REGOLE NODI SINK: DITHER PER PROFONDITÀ DI BIT IN USCITA ---
+node.rules = [
     {{
-        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S16LE" }} ]
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S16LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d16}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S24LE" }} ]
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S24LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d24}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S24_32LE" }} ]
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S24_32LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d24}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "S32LE" }} ]
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "S32LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d32}" }} }}
     }},
     {{
-        matches = [ {{ media.class = "Stream/Output/Audio" audio.format = "F32LE" }} ]
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "F32LE" }} ]
+        actions = {{ update-props = {{ dither.method = "{d32}" }} }}
+    }},
+    {{
+        matches = [ {{ media.class = "Audio/Sink" audio.format = "F64LE" }} ]
         actions = {{ update-props = {{ dither.method = "{d32}" }} }}
     }}
 ]
 """
         os.makedirs(CONFIG_DIR, exist_ok=True)
+        os.makedirs(CLIENT_DIR, exist_ok=True)
+        os.makedirs(PULSE_DIR, exist_ok=True)
+
+        rimuovi_se_esiste(CLIENT_LINK_PATH)
+        rimuovi_se_esiste(PULSE_LINK_PATH)
+
         with open(CONFIG_PATH, "w") as f:
             f.write(config_content)
-        sincronizza_links()
+        with open(CLIENT_LINK_PATH, "w") as fc:
+            fc.write(genera_contenuto_client(stream_props_block))
+        with open(PULSE_LINK_PATH, "w") as fp:
+            fp.write(genera_contenuto_pulse(q_val, min_q, max_q, stream_props_block))
+
+        applica_master_clock_virtual_sink()
 
         if var_jack_active.get():
             os.makedirs(JACK_DIR, exist_ok=True)
@@ -562,17 +739,16 @@ stream.rules = [
                 f.write(jack_content)
             stato_jack_msg = f"4. {JACK_CONFIG_PATH}"
         else:
-            if os.path.lexists(JACK_CONFIG_PATH):
-                os.remove(JACK_CONFIG_PATH)
+            rimuovi_se_esiste(JACK_CONFIG_PATH)
             stato_jack_msg = "4. JACK (disattivato / rimosso)"
 
         aggiorna_stato_files_ui()
         messagebox.showinfo(
             "Successo",
-            f"Configurazione salvata e sincronizzata automaticamente su:\n"
-            f"1. {CONFIG_PATH}\n"
-            f"2. {CLIENT_LINK_PATH}\n"
-            f"3. {PULSE_LINK_PATH}\n"
+            f"Configurazione pulita salvata su:\n"
+            f"1. Server: {CONFIG_PATH}\n"
+            f"2. Client: {CLIENT_LINK_PATH}\n"
+            f"3. Pulse:  {PULSE_LINK_PATH}\n"
             f"{stato_jack_msg}",
         )
 
@@ -602,6 +778,51 @@ def reset_quantum():
     ent_limit_quantum.insert(0, "8192")
 
 
+def get_selected_rates():
+    mapping = (
+        (var_44100, "44100"),
+        (var_88200, "88200"),
+        (var_176400, "176400"),
+        (var_352800, "352800"),
+        (var_48000, "48000"),
+        (var_96000, "96000"),
+        (var_192000, "192000"),
+        (var_384000, "384000"),
+    )
+    attivi = [r_val for var_r, r_val in mapping if var_r.get()]
+    return attivi if attivi else ["48000"]
+
+
+def applica_preset_streaming_48k():
+    var_res_bypass.set(False)
+    quality_spin.set(4)
+    resample_window_var.set("exp")
+    resample_cutoff_spin.set("0.00")
+    resample_ntaps_spin.set("0")
+    kaiser_tb_spin.set("0.00")
+    kaiser_sa_spin.set("0")
+
+    var_44100.set(False)
+    var_88200.set(False)
+    var_176400.set(False)
+    var_352800.set(False)
+    var_48000.set(True)
+    var_96000.set(False)
+    var_192000.set(False)
+    var_384000.set(False)
+    base_rate_var.set("48000")
+
+    var_mix_bypass.set(True)
+    var_lock_vol_active.set(True)
+    var_upmix_active.set(False)
+
+    dither_16_var.set("none")
+    dither_24_var.set("none")
+    dither_32_var.set("none")
+
+    aggiorna_led_stato()
+    aggiorna_testo_spiegazione("preset-streaming-48k")
+
 def aggiorna_testo_spiegazione(chiave):
     txt_exp.config(state="normal")
     txt_exp.delete("1.0", tk.END)
@@ -609,57 +830,65 @@ def aggiorna_testo_spiegazione(chiave):
     txt_exp.config(state="disabled")
 
 
+def verifica_grafo_pw_top():
+    try:
+        res = subprocess.run(
+            ["pw-top", "-b", "-n", "2"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        righe = [r for r in res.stdout.splitlines() if r.strip()]
+        output = "\n".join(righe[-25:]) if righe else "Nessun dato restituito da pw-top."
+    except Exception as e:
+        output = f"Impossibile eseguire pw-top: {e}"
+
+    txt_exp.config(state="normal")
+    txt_exp.delete("1.0", tk.END)
+    txt_exp.insert("1.0", "• Snapshot live del grafo PipeWire (pw-top -b -n 2):\n" + output)
+    txt_exp.config(state="disabled")
+
 def aggiorna_stato_files_ui():
     s_srv = "ATTIVO" if os.path.exists(CONFIG_PATH) else "ASSENTE"
-    s_cli = "LINK OK" if os.path.islink(CLIENT_LINK_PATH) and os.path.exists(CLIENT_LINK_PATH) else "ASSENTE"
-    s_pul = "LINK OK" if os.path.islink(PULSE_LINK_PATH) and os.path.exists(PULSE_LINK_PATH) else "ASSENTE"
+    s_cli = "FILE OK" if os.path.exists(CLIENT_LINK_PATH) else "ASSENTE"
+    s_pul = "FILE OK" if os.path.exists(PULSE_LINK_PATH) else "ASSENTE"
     s_jck = "ATTIVO" if os.path.exists(JACK_CONFIG_PATH) else "ASSENTE"
+    s_wp = "ATTIVA" if os.path.exists(WP_VIRTUAL_SINK_RULE_PATH) else "ASSENTE"
     lbl_info.config(
         text=(
-            f"Stato sincronizzazione 4 percorsi:\n"
+            f"Stato sincronizzazione file dedicati:\n"
             f"• Server ({s_srv}): {CONFIG_PATH}\n"
             f"• Client ({s_cli}): {CLIENT_LINK_PATH}\n"
             f"• Pulse  ({s_pul}): {PULSE_LINK_PATH}\n"
-            f"• JACK   ({s_jck}): {JACK_CONFIG_PATH}"
+            f"• JACK   ({s_jck}): {JACK_CONFIG_PATH}\n"
+            f"• WirePlumber ({s_wp}): {WP_VIRTUAL_SINK_RULE_PATH}"
         )
     )
 
 
-def aggiorna_stato_virtual_sink_ui():
-    attivo = is_virtual_sink_active()
-    var_vs_active.set(attivo)
-    canvas_vs.itemconfig(led_vs, fill="#00FF00" if attivo else "#555555")
-    if attivo:
-        lbl_vs_path.config(text=f"File attivo: {VIRTUAL_SINK_ACTIVE_PATH}", fg="#007700")
-    else:
-        lbl_vs_path.config(text=f"File disattivato: {VIRTUAL_SINK_DISABLED_PATH}", fg="#666666")
-
-    if master_clock_var.get() == "virtual_sink":
-        canvas_mc_vs.itemconfig(led_mc_vs, fill="#00FF00")
-        canvas_mc_hw.itemconfig(led_mc_hw, fill="#555555")
-    else:
-        canvas_mc_vs.itemconfig(led_mc_vs, fill="#555555")
-        canvas_mc_hw.itemconfig(led_mc_hw, fill="#00FF00")
-
-    prio_val = get_priority_driver_value()
-    lbl_vs_params.config(
-        text=f'node.description = "⚓ AGGRO: Virtual Sink"   |   priority.driver = {prio_val}   |   node.passive = false'
-    )
-
-
 def aggiorna_led_stato():
-    res_on = var_res_active.get()
-    state_res = "normal" if res_on else "disabled"
-    state_cb = "readonly" if res_on else "disabled"
+    res_bypass = var_res_bypass.get()
+    res_engine_on = not res_bypass
+    state_res = "normal" if res_engine_on else "disabled"
+    state_cb = "readonly" if res_engine_on else "disabled"
     quality_spin.config(state=state_res)
     resample_window_cb.config(state=state_cb)
     resample_cutoff_spin.config(state=state_res)
     resample_ntaps_spin.config(state=state_res)
+    state_kaiser = "normal" if (res_engine_on and resample_window_var.get() == "kaiser") else "disabled"
+    kaiser_tb_spin.config(state=state_kaiser)
+    kaiser_sa_spin.config(state=state_kaiser)
 
-    canvas_res.itemconfig(led_res, fill="#00FF00" if res_on else "#555555")
-    canvas_lock_vol.itemconfig(led_lock_vol, fill="#00FF00" if var_lock_vol_active.get() else "#555555")
-    canvas_mix.itemconfig(led_mix, fill="#00FF00" if var_mix_active.get() else "#555555")
-    canvas_up.itemconfig(led_up, fill="#00FF00" if var_upmix_active.get() else "#555555")
+    mix_bypass = var_mix_bypass.get()
+    mix_engine_on = not mix_bypass
+    state_mix_sub = "normal" if mix_engine_on else "disabled"
+    chk_lock_vol.config(state=state_mix_sub)
+    chk_upmix.config(state=state_mix_sub)
+
+    canvas_res.itemconfig(led_res, fill="#00FF00" if res_bypass else "#555555")
+    canvas_mix.itemconfig(led_mix, fill="#00FF00" if mix_bypass else "#555555")
+    canvas_lock_vol.itemconfig(led_lock_vol, fill="#00FF00" if (mix_engine_on and var_lock_vol_active.get()) else "#555555")
+    canvas_up.itemconfig(led_up, fill="#00FF00" if (mix_engine_on and var_upmix_active.get()) else "#555555")
 
     canvas_44100.itemconfig(led_44100, fill="#00FF00" if var_44100.get() else "#555555")
     canvas_88200.itemconfig(led_88200, fill="#00FF00" if var_88200.get() else "#555555")
@@ -671,6 +900,11 @@ def aggiorna_led_stato():
     canvas_192000.itemconfig(led_192000, fill="#00FF00" if var_192000.get() else "#555555")
     canvas_384000.itemconfig(led_384000, fill="#00FF00" if var_384000.get() else "#555555")
 
+    rates_attivi = get_selected_rates()
+    base_rate_cb.config(values=rates_attivi)
+    if base_rate_var.get() not in rates_attivi:
+        base_rate_var.set("48000" if "48000" in rates_attivi else rates_attivi[0])
+
     jack_on = var_jack_active.get()
     canvas_jack.itemconfig(led_jack, fill="#00FF00" if jack_on else "#555555")
     canvas_jack_lock.itemconfig(
@@ -680,20 +914,7 @@ def aggiorna_led_stato():
     jack_self_connect_cb.config(state="readonly" if jack_on else "disabled")
 
     q_preview = ent_quantum.get().strip() or "1024"
-    rate_preview = "48000"
-    for var_r, r_val in (
-        (var_44100, "44100"),
-        (var_88200, "88200"),
-        (var_176400, "176400"),
-        (var_352800, "352800"),
-        (var_48000, "48000"),
-        (var_96000, "96000"),
-        (var_192000, "192000"),
-        (var_384000, "384000"),
-    ):
-        if var_r.get():
-            rate_preview = r_val
-            break
+    rate_preview = base_rate_var.get() or "48000"
     lbl_jack_preview.config(text=f"Anteprima: node.latency = {q_preview}/{rate_preview}   |   rt.prio = 85")
 
     aggiorna_stato_virtual_sink_ui()
@@ -717,7 +938,28 @@ def crea_riga_con_led(parent, text, var, command_callback, chiave_tech):
 
     chk = ttk.Checkbutton(f, text=text, variable=var, command=on_click)
     chk.pack(side="left")
-    return cv, led
+    return cv, led, chk
+
+def aggiorna_stato_virtual_sink_ui():
+    attivo = is_virtual_sink_active()
+    var_vs_active.set(attivo)
+    canvas_vs.itemconfig(led_vs, fill="#00FF00" if attivo else "#555555")
+    if attivo:
+        lbl_vs_path.config(text=f"File attivo: {VIRTUAL_SINK_ACTIVE_PATH}", fg="#007700")
+    else:
+        lbl_vs_path.config(text=f"File disattivato: {VIRTUAL_SINK_DISABLED_PATH}", fg="#666666")
+
+    if master_clock_var.get() == "virtual_sink":
+        canvas_mc_vs.itemconfig(led_mc_vs, fill="#00FF00")
+        canvas_mc_hw.itemconfig(led_mc_hw, fill="#555555")
+    else:
+        canvas_mc_vs.itemconfig(led_mc_vs, fill="#555555")
+        canvas_mc_hw.itemconfig(led_mc_hw, fill="#00FF00")
+
+    prio_val = get_priority_driver_value()
+    lbl_vs_params.config(
+        text=f'node.description = "⚓ AGGRO: Virtual Sink"   |   priority.driver = {prio_val}   |   node.passive = false'
+    )
 
 
 # Inizializzazione automatica all'avvio
@@ -759,7 +1001,7 @@ quality_spin = ttk.Spinbox(
     width=6,
     command=lambda: aggiorna_testo_spiegazione("resample.quality"),
 )
-quality_spin.set(14)
+quality_spin.set(4)
 quality_spin.pack(side="left", padx=5)
 quality_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.quality"))
 
@@ -776,22 +1018,22 @@ resample_window_cb = ttk.Combobox(
     width=12,
 )
 resample_window_cb.pack(side="left", padx=5)
-resample_window_cb.bind("<<ComboboxSelected>>", lambda e: aggiorna_testo_spiegazione("resample.window"))
+resample_window_cb.bind("<<ComboboxSelected>>", lambda e: [aggiorna_led_stato(), aggiorna_testo_spiegazione("resample.window")])
 resample_window_cb.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.window"))
 
 f_cut_row = ttk.Frame(frame_engine)
 f_cut_row.pack(fill="x", padx=10, pady=4)
-ttk.Label(f_cut_row, text="Frequenza di Taglio / Roll-off (resample.cutoff, da 0.50 a 1.00):", width=52).pack(side="left", padx=5)
+ttk.Label(f_cut_row, text="Frequenza di Taglio / Roll-off (resample.cutoff, 0.00 = auto, fino a 1.00):", width=52).pack(side="left", padx=5)
 resample_cutoff_spin = ttk.Spinbox(
     f_cut_row,
-    from_=0.50,
+    from_=0.00,
     to=1.00,
     increment=0.01,
     format="%.2f",
     width=6,
     command=lambda: aggiorna_testo_spiegazione("resample.cutoff"),
 )
-resample_cutoff_spin.set("0.95")
+resample_cutoff_spin.set("0.00")
 resample_cutoff_spin.pack(side="left", padx=5)
 resample_cutoff_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.cutoff"))
 
@@ -810,42 +1052,78 @@ resample_ntaps_spin.set("0")
 resample_ntaps_spin.pack(side="left", padx=5)
 resample_ntaps_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.n-taps"))
 
+f_kaiser_row = ttk.Frame(frame_engine)
+f_kaiser_row.pack(fill="x", padx=10, pady=4)
+ttk.Label(f_kaiser_row, text="Kaiser transition-bandwidth (0.00 = auto):", width=38).pack(side="left", padx=5)
+kaiser_tb_spin = ttk.Spinbox(
+    f_kaiser_row,
+    from_=0.00,
+    to=0.50,
+    increment=0.01,
+    format="%.2f",
+    width=6,
+    command=lambda: aggiorna_testo_spiegazione("resample.kaiser"),
+)
+kaiser_tb_spin.set("0.00")
+kaiser_tb_spin.pack(side="left", padx=5)
+kaiser_tb_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.kaiser"))
+
+ttk.Label(f_kaiser_row, text="stopband-attenuation dB (0 = auto):", width=30).pack(side="left", padx=(15, 5))
+kaiser_sa_spin = ttk.Spinbox(
+    f_kaiser_row,
+    from_=0,
+    to=200,
+    increment=5,
+    width=6,
+    command=lambda: aggiorna_testo_spiegazione("resample.kaiser"),
+)
+kaiser_sa_spin.set("0")
+kaiser_sa_spin.pack(side="left", padx=5)
+kaiser_sa_spin.bind("<FocusIn>", lambda e: aggiorna_testo_spiegazione("resample.kaiser"))
+
 frame_min_int = ttk.LabelFrame(tab_spa, text="Controllo Percorso Segnale & Minimo Intervento (Bypass / Bit-Perfect)")
 frame_min_int.pack(fill="x", padx=10, pady=5)
 
-var_res_active = tk.BooleanVar(value=True)
+var_res_bypass = tk.BooleanVar(value=False)
+var_mix_bypass = tk.BooleanVar(value=True)
 var_lock_vol_active = tk.BooleanVar(value=True)
-var_mix_active = tk.BooleanVar(value=False)
 var_upmix_active = tk.BooleanVar(value=False)
 
-canvas_res, led_res = crea_riga_con_led(
+canvas_res, led_res, _ = crea_riga_con_led(
     frame_min_int,
-    "Resampler SPA attivo (disattiva per bypass totale resample.disable = true)",
-    var_res_active,
+    "Bypass Resampler SPA (resample.disable = true — bit-perfect se il rate coincide)",
+    var_res_bypass,
     None,
     "resample.disable",
 )
-canvas_lock_vol, led_lock_vol = crea_riga_con_led(
+canvas_mix, led_mix, _ = crea_riga_con_led(
     frame_min_int,
-    "Blocco Volume Channelmix & Monitor (channelmix.lock-volume = true / monitor.channel-volumes = false)",
+    "Bypass Mixer Canali / Bit-Perfect (channelmix.disable = true — stereo puro)",
+    var_mix_bypass,
+    None,
+    "channelmix.disable",
+)
+canvas_lock_vol, led_lock_vol, chk_lock_vol = crea_riga_con_led(
+    frame_min_int,
+    "Blocco Volume Channelmix & Monitor (attivo solo se il Bypass Mixer è spento)",
     var_lock_vol_active,
     None,
     "channelmix.lock-volume",
 )
-canvas_mix, led_mix = crea_riga_con_led(
+canvas_up, led_up, chk_upmix = crea_riga_con_led(
     frame_min_int,
-    "Mixer Canali attivo (disattiva per bypass matrice channelmix.disable = true)",
-    var_mix_active,
-    None,
-    "channelmix.disable",
-)
-canvas_up, led_up = crea_riga_con_led(
-    frame_min_int,
-    "Upmixing Stereo attivo (channelmix.upmix = true)",
+    "Upmixing Stereo Multicanale (attivo solo se il Bypass Mixer è spento)",
     var_upmix_active,
     None,
     "channelmix.upmix",
 )
+
+btn_preset_48k = ttk.Button(
+    tab_spa,
+    text="Applica Preset Streaming 48 kHz (Zero Ringing)",
+    command=applica_preset_streaming_48k,
+)
+btn_preset_48k.pack(anchor="w", padx=10, pady=6)
 
 # --- TAB 2: CLOCK & FAMIGLIE RATES ---
 tab_clock = ttk.Frame(notebook)
@@ -869,10 +1147,10 @@ var_88200 = tk.BooleanVar(value=False)
 var_176400 = tk.BooleanVar(value=False)
 var_352800 = tk.BooleanVar(value=False)
 
-canvas_44100, led_44100 = crea_riga_con_led(f_44, "44100 Hz (Nativo CD)", var_44100, None, "default.clock.allowed-rates")
-canvas_88200, led_88200 = crea_riga_con_led(f_44, "88200 Hz (x2)", var_88200, None, "default.clock.allowed-rates")
-canvas_176400, led_176400 = crea_riga_con_led(f_44, "176400 Hz (x4)", var_176400, None, "default.clock.allowed-rates")
-canvas_352800, led_352800 = crea_riga_con_led(f_44, "352800 Hz / DXD (x8)", var_352800, None, "default.clock.allowed-rates")
+canvas_44100, led_44100, _ = crea_riga_con_led(f_44, "44100 Hz (Nativo CD)", var_44100, None, "default.clock.allowed-rates")
+canvas_88200, led_88200, _ = crea_riga_con_led(f_44, "88200 Hz (x2)", var_88200, None, "default.clock.allowed-rates")
+canvas_176400, led_176400, _ = crea_riga_con_led(f_44, "176400 Hz (x4)", var_176400, None, "default.clock.allowed-rates")
+canvas_352800, led_352800, _ = crea_riga_con_led(f_44, "352800 Hz / DXD (x8)", var_352800, None, "default.clock.allowed-rates")
 
 f_48 = ttk.LabelFrame(frame_families, text="Quarzo PLL 2: Famiglia 48.0 kHz (Video, Studio & Pro)")
 f_48.pack(side="right", fill="both", expand=True, padx=5)
@@ -882,10 +1160,24 @@ var_96000 = tk.BooleanVar(value=False)
 var_192000 = tk.BooleanVar(value=False)
 var_384000 = tk.BooleanVar(value=False)
 
-canvas_48000, led_48000 = crea_riga_con_led(f_48, "48000 Hz (Nativo Video/Studio)", var_48000, None, "default.clock.allowed-rates")
-canvas_96000, led_96000 = crea_riga_con_led(f_48, "96000 Hz (x2)", var_96000, None, "default.clock.allowed-rates")
-canvas_192000, led_192000 = crea_riga_con_led(f_48, "192000 Hz (x4)", var_192000, None, "default.clock.allowed-rates")
-canvas_384000, led_384000 = crea_riga_con_led(f_48, "384000 Hz (x8)", var_384000, None, "default.clock.allowed-rates")
+canvas_48000, led_48000, _ = crea_riga_con_led(f_48, "48000 Hz (Nativo Video/Studio)", var_48000, None, "default.clock.allowed-rates")
+canvas_96000, led_96000, _ = crea_riga_con_led(f_48, "96000 Hz (x2)", var_96000, None, "default.clock.allowed-rates")
+canvas_192000, led_192000, _ = crea_riga_con_led(f_48, "192000 Hz (x4)", var_192000, None, "default.clock.allowed-rates")
+canvas_384000, led_384000, _ = crea_riga_con_led(f_48, "384000 Hz (x8)", var_384000, None, "default.clock.allowed-rates")
+
+frame_base_rate = ttk.LabelFrame(tab_clock, text="Frequenza Principale di Riposo & JACK (default.clock.rate)")
+frame_base_rate.pack(fill="x", padx=15, pady=8)
+ttk.Label(frame_base_rate, text="Rate Principale (selezionato tra le frequenze attive):", width=48).pack(side="left", padx=10, pady=6)
+base_rate_var = tk.StringVar(value="48000")
+base_rate_cb = ttk.Combobox(
+    frame_base_rate,
+    textvariable=base_rate_var,
+    values=["48000"],
+    state="readonly",
+    width=14,
+)
+base_rate_cb.pack(side="left", padx=5, pady=6)
+base_rate_cb.bind("<<ComboboxSelected>>", lambda e: [aggiorna_led_stato(), aggiorna_testo_spiegazione("default.clock.allowed-rates")])
 
 # --- TAB 3: QUANTUM & BUFFER ---
 tab_quantum = ttk.Frame(notebook)
@@ -926,14 +1218,14 @@ frame_jack.pack(fill="x", padx=10, pady=5)
 var_jack_active = tk.BooleanVar(value=os.path.exists(JACK_CONFIG_PATH))
 var_jack_lock_quantum = tk.BooleanVar(value=True)
 
-canvas_jack, led_jack = crea_riga_con_led(
+canvas_jack, led_jack, _ = crea_riga_con_led(
     frame_jack,
     "Genera configurazione JACK (jack.conf.d/99-aggro-fortezza.conf)",
     var_jack_active,
     None,
     "jack",
 )
-canvas_jack_lock, led_jack_lock = crea_riga_con_led(
+canvas_jack_lock, led_jack_lock, _ = crea_riga_con_led(
     frame_jack,
     "Blocca quantum sui client JACK (node.lock-quantum = true)",
     var_jack_lock_quantum,
@@ -998,7 +1290,7 @@ def create_dither_selector(parent, label_text, default_val):
 
 dither_16_var = create_dither_selector(frame_dither_opts, "Formati 16-bit (S16LE):", "none")
 dither_24_var = create_dither_selector(frame_dither_opts, "Formati 24-bit (S24LE / S24_32LE):", "none")
-dither_32_var = create_dither_selector(frame_dither_opts, "Formati 32-bit / Float (S32LE / F32LE):", "none")
+dither_32_var = create_dither_selector(frame_dither_opts, "Formati 32-bit / Float (S32LE / F32LE / F64LE):", "none")
 
 # --- TAB 5: ⚓ AGGRO: VIRTUAL SINK ---
 tab_vs = ttk.Frame(notebook)
@@ -1114,17 +1406,20 @@ lbl_ctrl_desc.pack(anchor="center", pady=10)
 frame_ctrl_btns = ttk.Frame(tab_control)
 frame_ctrl_btns.pack(anchor="center", pady=5)
 
-btn_save = ttk.Button(frame_ctrl_btns, text="Salva & Aggiorna (3 Link + JACK)", command=scrivi_configurazione)
+btn_save = ttk.Button(frame_ctrl_btns, text="Salva & Sincronizza Tutto", command=scrivi_configurazione)
 btn_save.pack(side="left", padx=6)
 
 btn_restore = ttk.Button(frame_ctrl_btns, text="Ripristina da Backup", command=ripristina_da_backup)
 btn_restore.pack(side="left", padx=6)
 
-btn_remove = ttk.Button(frame_ctrl_btns, text="Rimuovi Configurazione (3 Link + JACK)", command=rimuovi_configurazione)
+btn_remove = ttk.Button(frame_ctrl_btns, text="Rimuovi Tutte le Configurazioni", command=rimuovi_configurazione)
 btn_remove.pack(side="left", padx=6)
 
 btn_restart = ttk.Button(tab_control, text="Riavvia PipeWire, Pulse & WirePlumber", command=riavvia_motori_audio)
 btn_restart.pack(anchor="center", pady=(12, 2))
+
+btn_pw_top = ttk.Button(tab_control, text="Verifica Grafo Live (pw-top)", command=verifica_grafo_pw_top)
+btn_pw_top.pack(anchor="center", pady=(4, 4))
 
 lbl_jack_restart_note = tk.Label(
     tab_control,
@@ -1179,6 +1474,27 @@ def carica_configurazione_esistente():
         if m_taps:
             resample_ntaps_spin.set(m_taps.group(1))
 
+        m_ktb = re.search(
+            r"resample\.param\.kaiser\.transition-bandwidth\s*=\s*([0-9]+(?:\.[0-9]+)?)",
+            testo,
+        )
+        if m_ktb:
+            val_ktb = m_ktb.group(1)
+            if "." not in val_ktb:
+                val_ktb = f"{val_ktb}.0"
+            kaiser_tb_spin.set(val_ktb)
+        else:
+            kaiser_tb_spin.set("0.00")
+
+        m_ksa = re.search(
+            r"resample\.param\.kaiser\.stopband-attenuation\s*=\s*([0-9]+(?:\.[0-9]+)?)",
+            testo,
+        )
+        if m_ksa:
+            kaiser_sa_spin.set(m_ksa.group(1))
+        else:
+            kaiser_sa_spin.set("0")
+
         m_rates = re.search(r"default\.clock\.allowed-rates\s*=\s*\[([^\]]+)\]", testo)
         if m_rates:
             attivi = [r.strip() for r in m_rates.group(1).split(",")]
@@ -1190,6 +1506,10 @@ def carica_configurazione_esistente():
             var_96000.set("96000" in attivi)
             var_192000.set("192000" in attivi)
             var_384000.set("384000" in attivi)
+
+        m_base_rate = re.search(r"default\.clock\.rate\s*=\s*(\d+)", testo)
+        if m_base_rate:
+            base_rate_var.set(m_base_rate.group(1))
 
         for key, entry in [
             (r"default\.clock\.quantum\s*=\s*(\d+)", ent_quantum),
@@ -1204,7 +1524,7 @@ def carica_configurazione_esistente():
 
         m_res = re.search(r"resample\.disable\s*=\s*(true|false)", testo)
         if m_res:
-            var_res_active.set(m_res.group(1) == "false")
+            var_res_bypass.set(m_res.group(1) == "true")
 
         m_lock = re.search(r"channelmix\.lock-volume\s*=\s*(true|false)", testo)
         if m_lock:
@@ -1212,7 +1532,7 @@ def carica_configurazione_esistente():
 
         m_mix = re.search(r"channelmix\.disable\s*=\s*(true|false)", testo)
         if m_mix:
-            var_mix_active.set(m_mix.group(1) == "false")
+            var_mix_bypass.set(m_mix.group(1) == "true")
 
         m_up = re.search(r"channelmix\.upmix\s*=\s*(true|false)", testo)
         if m_up:
