@@ -94,13 +94,13 @@ def genera_contenuto_client(stream_props_block):
 """
 
 
-def genera_contenuto_pulse(q_val="1024", min_q="1024", max_q="4096", stream_props_block=""):
+def genera_contenuto_pulse(q_val="1024", min_q="1024", max_q="4096", stream_props_block="", base_rate="48000"):
     return f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE PIPEWIRE-PULSE ---
 pulse.properties = {{
-    pulse.min.req     = {min_q}/48000
-    pulse.default.req = {q_val}/48000
-    pulse.min.quantum = {min_q}/48000
-    pulse.max.quantum = {max_q}/48000
+    pulse.min.req     = {min_q}/{base_rate}
+    pulse.default.req = {q_val}/{base_rate}
+    pulse.min.quantum = {min_q}/{base_rate}
+    pulse.max.quantum = {max_q}/{base_rate}
 }}
 
 {stream_props_block}
@@ -551,7 +551,7 @@ def ripristina_da_backup():
         r_ripr = m_r.group(1) if m_r else "48000"
 
         with open(PULSE_LINK_PATH, "w") as fp:
-            fp.write(genera_contenuto_pulse(q_ripr, min_ripr, max_ripr, stream_block))
+            fp.write(genera_contenuto_pulse(q_ripr, min_ripr, max_ripr, stream_block, base_rate=r_ripr))
 
         with open(JACK_CONFIG_PATH, "w") as fj:
             fj.write(genera_contenuto_jack(q_val=q_ripr, base_rate=r_ripr, lock_quantum=True, self_connect="allow"))
@@ -723,7 +723,7 @@ node.rules = [
         with open(CLIENT_LINK_PATH, "w") as fc:
             fc.write(genera_contenuto_client(stream_props_block))
         with open(PULSE_LINK_PATH, "w") as fp:
-            fp.write(genera_contenuto_pulse(q_val, min_q, max_q, stream_props_block))
+            fp.write(genera_contenuto_pulse(q_val, min_q, max_q, stream_props_block, base_rate=base_rate))
 
         applica_master_clock_virtual_sink()
 
