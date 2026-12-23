@@ -1,6 +1,3 @@
-<img width="374" height="374" alt="Logo1" src="https://github.com/user-attachments/assets/02554b64-d670-42de-9ae2-e24f8b00327d" />
-
-
 # ⚓ Aggro Fortezza - Audio Control Center (SPA Reale)
 
 **Aggro Fortezza** è un pannello di controllo grafico avanzato (GUI) sviluppato in Python/Tkinter per la gestione granulare e bit-perfect del server audio **PipeWire** e delle regole **WirePlumber** su sistemi Linux (ottimizzato per **Kubuntu 26.04 LTS**).
@@ -17,23 +14,26 @@ Il progetto utilizza esclusivamente **parametri reali e nativi supportati dal mo
   * **Parametri Avanzati Finestra Kaiser (`resample.param.kaiser.*`):** Attivabili quando è selezionata la finestra `kaiser` (`0` = calcolo automatico di PipeWire), con controllo diretto di `transition-bandwidth` (da `0.00` a `0.50`) e `stopband-attenuation` in dB (da `0` a `200`).
   * **Frequenza di Taglio / Roll-off (`resample.cutoff`):** Controllo fine da `0.00` (automatico consigliato) a `1.00` rispetto alla frequenza di Nyquist per bilanciare estensione spettrale e riduzione del *pre/post-ringing* sui transienti.
   * **Lunghezza Filtro / Taps (`resample.n-taps`):** Impostazione manuale del numero di coefficienti del filtro FIR polifase (`0` = calcolo automatico in base alla qualità, fino a `2048`).
-  * **Preset Streaming 48 kHz (Zero Ringing):** Pulsante rapido per configurare in un clic la catena `Strawberry → AGGRO.VirtualSink → BUTT` a `48000 Hz` (`resample.quality = 4`, `resample.window = "exp"`, `resample.cutoff = 0.00`, `resample.n-taps = 0`, parametri Kaiser a `0`, `channelmix.disable = true`, blocco volume attivo, upmix disattivo e `dither.method = "none"`).
+  * **Preset Streaming Dedicati (48 kHz e 44.1 kHz):**
+    * **Preset Streaming 48 kHz (Zero Ringing):** Configura in un clic la catena `Strawberry → AGGRO.VirtualSink → BUTT` a `48000 Hz` (`resample.quality = 4`, `resample.window = "exp"`, `resample.cutoff = 0.00`, `resample.n-taps = 0`, `channelmix.disable = true`, blocco volume attivo, upmix disattivo e `dither.method = "none"`).
+    * **Preset Streaming 44.1 kHz (Opus 48k → 44.1k):** Configura in un clic la catena per trasmettere a `44100 Hz` (es. Vorbis 96k) partendo da sorgenti Opus a `48 kHz`, affidando il downsampling a PipeWire SPA con filtro morbido anti-ringing (`resample.disable = false`, `resample.quality = 3`, `resample.window = "blackman"`, `resample.cutoff = 0.00`, `resample.n-taps = 0`) e bloccando il Virtual Sink a `44100 Hz` così da evitare il ricampionamento interno di BUTT.
 * **Controllo Percorso Segnale & Minimo Intervento (Bit-Perfect):**
   * Bypass totale del resampler (`resample.disable`) quando la frequenza del flusso coincide con una di quelle abilitate nel clock master, sincronizzato automaticamente anche su `node.props.resample.disable` del Virtual Sink.
   * Bypass integrale della matrice di mixaggio canali (`channelmix.disable`) e blocco dell'upmixing stereo (`channelmix.upmix`).
   * Blocco del volume unitario su channelmix e nodi monitor (`channelmix.lock-volume` e `monitor.channel-volumes`).
 * **Gestione Quarzi PLL & Frequenze di Campionamento:**
-  * Selezione granulare delle frequenze supportate (`default.clock.allowed-rates`) suddivise per famiglia di oscillatore e scelta dinamica della frequenza principale (`default.clock.rate`, default iniziale: `48000` Hz):
+  * Selezione granulare delle frequenze supportate (`default.clock.allowed-rates`) suddivise per famiglia di oscillatore, con determinazione automatica della frequenza principale (`default.clock.rate`, JACK e Virtual Sink):
     * **Quarzo PLL 1 (Famiglia 44.1 kHz):** `44100`, `88200`, `176400`, `352800` Hz (DXD).
     * **Quarzo PLL 2 (Famiglia 48.0 kHz):** `48000`, `96000`, `192000`, `384000` Hz.
 * **Controllo Dinamico Quantum, Buffer & Client JACK:**
   * Personalizzazione completa di `default.clock.quantum`, `min-quantum`, `max-quantum` e `quantum-limit` con pulsante di ripristino rapido dei valori base.
-  * **Allineamento Dinamico PulseAudio (`pipewire-pulse.conf.d`):** Calcolo automatico di `pulse.min.req`, `pulse.default.req`, `pulse.min.quantum` e `pulse.max.quantum` sulla frequenza principale selezionata (`quantum/base_rate`).
+  * **Allineamento Dinamico PulseAudio (`pipewire-pulse.conf.d`):** Calcolo automatico di `pulse.min.req`, `pulse.default.req`, `pulse.min.quantum` e `pulse.max.quantum` sulla frequenza attiva (`quantum/base_rate`).
   * **Integrazione Client JACK (`jack.conf.d`):** Generazione dedicata per applicazioni JACK/pw-jack (es. **BUTT**, DAW, sintetizzatori) con allineamento automatico di `node.latency` (`quantum/rate`), priorità real-time (`rt.prio = 85`), blocco del quantum (`node.lock-quantum`), gestione autoconnessione (`jack.self-connect-mode`: `allow`, `fail-external`, `ignore-external`, `fail-all`, `ignore-all`) e anteprima in tempo reale.
 * **Configurazione Avanzata del Dithering:**
   * Regole `node.rules` sui nodi `Audio/Sink` per applicare algoritmi di dithering (`none`, `rectangular`, `triangular`, `triangular-hf`, `wannamaker3`, `shaped5`) in base al formato di bit in uscita: **16-bit** (`S16LE`), **24-bit** (`S24LE` / `S24_32LE`) e **32-bit / Float** (`S32LE` / `F32LE` / `F64LE`).
 * **⚓ AGGRO: Virtual Sink & Master Clock (PipeWire + WirePlumber):**
   * Creazione, attivazione (`10-virtual-sink.conf`) e disattivazione (`10-virtual-sink.disable`) con un clic di un sink audio virtuale stereo sempre attivo (`AGGRO.VirtualSink` con `node.passive = false` e `mode = dsp`).
+  * **Ancoraggio Frequenza e Anti-Sospensione (`audio.rate` + `session.suspend-timeout-seconds = 0`):** Fissa `audio.rate` alla frequenza attiva ed evita la sospensione del nodo sia in `10-virtual-sink.conf` sia nella regola WirePlumber, garantendo che client come **BUTT** rilevino subito il samplerate già al primo avvio ed evitino ricampionamenti interni.
   * Sincronizzazione automatica della regola **WirePlumber** (`~/.config/wireplumber/wireplumber.conf.d/99-aggro-virtual-sink.conf`) per applicare in modo persistente la priorità del driver (`priority.driver`, replicata anche su `priority.session`) e decidere se usare il Virtual Sink (`2000`) o la scheda audio interna (`100`) come **Master Clock** del grafo audio.
 * **Diagnostica Live & Enciclopedia Tecnica Integrata:**
   * Pulsante **Verifica Grafo Live (`pw-top`)** nella scheda di gestione per acquisire uno snapshot in tempo reale (`pw-top -b -n 2`) direttamente nel riquadro inferiore.
@@ -59,19 +59,13 @@ sudo apt install python3 python3-tk pipewire pipewire-pulse wireplumber rtkit
 
 ---
 
-## 🚀 Installazione e Avvio
+## 🚀 Avvio dell'Applicazione
 
-1. **Clona il repository:**
-   ```bash
-   git clone https://github.com/tuo-utente/aggro-fortezza.git
-   cd aggro-fortezza
-   ```
-
-2. **Avvia l'applicazione:**
-   ```bash
-   python3 aggro.py
-   ```
-   *(Non sono richiesti privilegi di `root`: il programma opera esclusivamente nelle directory utente sotto `~/.config/pipewire/` e `~/.config/wireplumber/`).*
+Spostati nella cartella del progetto e avvia lo script Python:
+```bash
+python3 aggro.py
+```
+*(Non sono richiesti privilegi di `root`: il programma opera esclusivamente nelle directory utente sotto `~/.config/pipewire/` e `~/.config/wireplumber/`).*
 
 ---
 
@@ -85,9 +79,9 @@ Al primo avvio, **Aggro Fortezza** inizializza automaticamente la configurazione
 | `~/.config/pipewire/client.conf.d/99-aggro-fortezza.conf` | File dedicato sincronizzato automaticamente per i client nativi PipeWire (`stream.properties`). |
 | `~/.config/pipewire/pipewire-pulse.conf.d/99-aggro-fortezza.conf` | File dedicato sincronizzato automaticamente per il layer di compatibilità PulseAudio (`pulse.properties` con quantum calcolato su `base_rate` e `stream.properties`). |
 | `~/.config/pipewire/jack.conf.d/99-aggro-fortezza.conf` | Configurazione dedicata ai client JACK (`jack.properties`, `node.latency`, `node.lock-quantum`, `jack.self-connect-mode`, `rt.prio = 85`). Viene generata attivando l'opzione JACK in **Clock Quantum** e salvando (o durante il ripristino dal backup). |
-| `~/.config/wireplumber/wireplumber.conf.d/99-aggro-virtual-sink.conf` | Regola `node.rules` di WirePlumber che imposta `priority.driver`, `priority.session` e `node.passive = false` su `AGGRO.VirtualSink` quando il Virtual Sink è attivo. |
+| `~/.config/wireplumber/wireplumber.conf.d/99-aggro-virtual-sink.conf` | Regola `node.rules` di WirePlumber che imposta `priority.driver`, `priority.session`, `node.passive = false` e `session.suspend-timeout-seconds = 0` su `AGGRO.VirtualSink` quando il Virtual Sink è attivo. |
 | `~/.config/pipewire/pipewire.conf.d/99-aggro-fortezza.conf.bak` | Copia di sicurezza della configurazione base, creata al primo avvio per il ripristino d'emergenza. |
-| `~/.config/pipewire/pipewire.conf.d/10-virtual-sink.conf` | Definizione del nodo virtuale `AGGRO.VirtualSink` (`support.null-audio-sink`) quando attivo (inizializzato al primo avvio se assente). |
+| `~/.config/pipewire/pipewire.conf.d/10-virtual-sink.conf` | Definizione del nodo virtuale `AGGRO.VirtualSink` (`support.null-audio-sink`, ancorato a `audio.rate` e `session.suspend-timeout-seconds = 0`) quando attivo. |
 | `~/.config/pipewire/pipewire.conf.d/10-virtual-sink.disable` | File del sink virtuale rinominato quando disattivato (ignorato da PipeWire). |
 
 ---
@@ -96,19 +90,34 @@ Al primo avvio, **Aggro Fortezza** inizializza automaticamente la configurazione
 
 L'applicazione è organizzata in **6 schede principali** più un pannello inferiore fisso di documentazione tecnica e diagnostica:
 
-1. **SPA, Resample & Channelmix:** Configurazione del resampler nativo SPA (`quality`, `window`, `cutoff`, `n-taps`, parametri `kaiser`), opzioni di bypass bit-perfect (`resample.disable`, `channelmix.disable`, `channelmix.lock-volume`, `channelmix.upmix`) e pulsante **Applica Preset Streaming 48 kHz (Zero Ringing)**.
-2. **Clock & Famiglie Rate:** Abilitazione delle frequenze native per i quarzi a 44.1 kHz e 48.0 kHz e selezione della frequenza principale di riposo (`default.clock.rate`).
+1. **SPA, Resample & Channelmix:** Configurazione del resampler nativo SPA (`quality`, `window`, `cutoff`, `n-taps`, parametri `kaiser`), opzioni di bypass bit-perfect (`resample.disable`, `channelmix.disable`, `channelmix.lock-volume`, `channelmix.upmix`) e pulsanti **Preset Streaming 48 kHz (Zero Ringing)** e **Preset Streaming 44.1 kHz (Opus 48k → 44.1k)**.
+2. **Clock & Famiglie Rate:** Abilitazione delle frequenze native per i quarzi a 44.1 kHz e 48.0 kHz (con allineamento automatico della frequenza principale per server, JACK e Virtual Sink).
 3. **Clock Quantum:** Impostazione dei parametri di buffering (`quantum`, `min`, `max`, `limit`) e configurazione dei client **JACK** (`jack.conf.d`).
 4. **Gestione Dither:** Selezione dell'algoritmo di dithering (`dither.method`) per flussi a 16-bit (`S16LE`), 24-bit (`S24LE`/`S24_32LE`) e 32-bit/Float (`S32LE`/`F32LE`/`F64LE`).
-5. **⚓ AGGRO: Virtual Sink:** Attivazione/disattivazione del sink virtuale e scelta del Master Clock (`priority.driver` sincronizzato anche con WirePlumber).
+5. **⚓ AGGRO: Virtual Sink:** Attivazione/disattivazione del sink virtuale, visualizzazione di `audio.rate` e `suspend-timeout = 0` e scelta del Master Clock (`priority.driver` sincronizzato anche con WirePlumber).
 6. **Salvataggio & Gestione:** Scrittura sincronizzata su disco dei 5 file dedicati, ripristino dal backup, rimozione completa dei file, riavvio dei motori audio (`systemctl --user restart pipewire pipewire-pulse wireplumber`) e **Verifica Grafo Live (`pw-top`)**.
+
+---
+
+## 🎧 Flusso Operativo Consigliato (Streaming)
+
+### 1. Scelta del Preset
+* **Streaming a 48000 Hz (Opus o Vorbis/MP3 @ 48 kHz):** Usa **Applica Preset Streaming 48 kHz (Zero Ringing)**. Le sorgenti a 48 kHz (es. file Opus su Strawberry) attraversano `AGGRO.VirtualSink` e arrivano a BUTT in 1:1 senza alcun ricampionamento.
+* **Streaming a 44100 Hz (es. Vorbis 96k @ 44.1 kHz da sorgenti Opus 48 kHz):** Usa **Applica Preset Streaming 44.1 kHz (Opus 48k → 44.1k)**. Il Virtual Sink viene bloccato a `44100 Hz` e il downsampling viene eseguito una sola volta da PipeWire SPA (`quality = 3`, finestra `blackman`), evitando che BUTT attivi il proprio resampler interno.
+
+### 2. Sequenza di Avvio della Catena (`Strawberry → AGGRO.VirtualSink → BUTT`)
+1. Seleziona il preset desiderato nella scheda **SPA, Resample & Channelmix** (assicurati che la configurazione **JACK** sia spuntata nella scheda **Clock Quantum**).
+2. Vai in **Salvataggio & Gestione**, clicca su **Salva & Sincronizza Tutto** e poi su **Riavvia PipeWire, Pulse & WirePlumber**.
+3. Avvia **Strawberry** e imposta l'uscita audio su **`⚓ AGGRO: Virtual Sink`**.
+4. Avvia **BUTT** (tramite `pw-jack butt` se non rileva automaticamente la porta JACK) e verifica che la casella della frequenza mostri subito `44100` o `48000` al primo avvio.
+5. *(Opzionale)* Clicca **Verifica Grafo Live (`pw-top`)** per accertarti che `AGGRO.VirtualSink` e `butt` lavorino alla stessa frequenza con `ERR = 0`.
 
 ---
 
 ## ⚠️ Note Tecniche e Avvertenze
 
 * **Priorità Real-Time (`rtkit`):** La configurazione imposta `rt.prio = 85` per i client JACK (allineata a `libpipewire-module-rt`). Assicurati che il tuo utente sia autorizzato a richiedere priorità real-time tramite `rtkit-daemon`.
-* **Parametri FIR Spinti (`quality = 14` & `cutoff` vicino a `1.0`):** L'uso di `resample.quality = 14` combinata con `resample.cutoff` elevato genera filtri FIR molto lunghi. Oltre a richiedere più risorse CPU, un taglio molto ripido a ridosso di Nyquist può aumentare il *pre/post-ringing* simmetrico sui transienti acuti; lascia `resample.cutoff = 0.00` (automatico) o riduci `resample.n-taps` / usa il preset **Streaming 48 kHz (Zero Ringing)** se preferisci una risposta all'impulso più corta.
+* **Gestione del Ringing nel Downsampling (48 kHz → 44.1 kHz):** Quando riproduci file Opus (nativamente a 48 kHz) e trasmetti a 44.1 kHz su BUTT, usa il **Preset Streaming 44.1 kHz (`quality = 3`, `window = "blackman"`, `resample.disable = false`)**: in questo modo il downsampling viene eseguito una sola volta da PipeWire SPA senza ringing, evitando che BUTT attivi il proprio resampler interno. Con `resample.quality = 14` e `cutoff` alto, invece, il filtro FIR lungo può introdurre *pre/post-ringing* sui transienti acuti.
 * **Applicazione delle modifiche:** Dopo aver salvato la configurazione, clicca su **"Riavvia PipeWire, Pulse & WirePlumber"** per applicare le modifiche al server e alle regole WirePlumber. I client **JACK** già in esecuzione (come **BUTT**) devono essere chiusi e riaperti per rileggere `jack.conf.d`.
 * **Riconoscimento della porta `AGGRO.VirtualSink` in BUTT:** Qualora **BUTT** non riconosca automaticamente la porta `AGGRO`, avvialo da shell tramite il wrapper `pw-jack`:
   ```bash

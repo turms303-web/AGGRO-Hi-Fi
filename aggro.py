@@ -31,7 +31,7 @@ def rimuovi_se_esiste(percorso):
     if os.path.lexists(percorso):
         os.remove(percorso)
 
-def genera_contenuto_virtual_sink(priority_driver="2000", resample_disable="false"):
+def genera_contenuto_virtual_sink(priority_driver="2000", resample_disable="false", base_rate="48000"):
     return f"""context.objects = [
     {{
         factory = adapter
@@ -41,6 +41,7 @@ def genera_contenuto_virtual_sink(priority_driver="2000", resample_disable="fals
             node.description       = "⚓ AGGRO: Virtual Sink"
             media.class            = "Audio/Sink"
             audio.position         = [ FL FR ]
+            audio.rate             = {base_rate}
 
             # 1. SENZA SCHEDA AUDIO: il Virtual Sink DEVE essere il clock master attivo
             priority.driver        = {priority_driver}
@@ -55,11 +56,12 @@ def genera_contenuto_virtual_sink(priority_driver="2000", resample_disable="fals
             }}
 
             node.props = {{
-                media.role             = "Production"
-                accessibility.can-mute = true
-                resample.disable       = {resample_disable}
-                priority.driver        = {priority_driver}
-                priority.session       = {priority_driver}
+                media.role                      = "Production"
+                accessibility.can-mute          = true
+                resample.disable                = {resample_disable}
+                priority.driver                 = {priority_driver}
+                priority.session                = {priority_driver}
+                session.suspend-timeout-seconds = 0
             }}
         }}
     }}
@@ -78,9 +80,10 @@ node.rules = [
         ]
         actions = {{
             update-props = {{
-                priority.driver  = {priority_driver}
-                priority.session = {priority_driver}
-                node.passive     = false
+                priority.driver                 = {priority_driver}
+                priority.session                = {priority_driver}
+                node.passive                    = false
+                session.suspend-timeout-seconds = 0
             }}
         }}
     }}
@@ -214,9 +217,10 @@ DETTAGLI_TECNICI = {
     "virtual-sink": (
         "• ⚓ AGGRO: Virtual Sink & Master Clock (10-virtual-sink.conf / 10-virtual-sink.disable):\n"
         "Crea un sink audio virtuale basato su adapter + support.null-audio-sink denominato AGGRO.VirtualSink.\n"
+        "- audio.rate e session.suspend-timeout-seconds = 0: ancorano il sink alla frequenza attiva ed evitano la sospensione, "
+        "così BUTT legge subito il samplerate già al primo avvio.\n"
         "- Attivo (.conf): il file è letto da PipeWire; con node.passive = false rimane attivo e stabile.\n"
         "- Disattivato (.disable): il file viene rinominato con estensione .disable così PipeWire lo ignora.\n"
-        "- Resampler nodo (node.props.resample.disable): sincronizzato automaticamente con la casella del Resampler SPA.\n"
         "- Selezione Master Clock (priority.driver):\n"
         "  • Virtual Sink (2000): forza AGGRO.VirtualSink come clock master attivo del grafo.\n"
         "  • Scheda Audio Interna (100): lascia che la scheda audio hardware funga da clock master."
@@ -226,7 +230,7 @@ DETTAGLI_TECNICI = {
         "• Configurazione Client JACK (jack.conf.d / jack.properties):\n"
         "Applicata alle applicazioni che comunicano con PipeWire tramite pw-jack o le librerie pipewire-jack "
         "(es. BUTT streamer, DAW, sintetizzatori).\n"
-        "- node.latency: imposta buffer/frequenza (es. 1024/48000) allineati a Quantum e Rate.\n"
+        "- node.latency: imposta buffer/frequenza (es. 1024/48000 o 1024/44100) allineati a Quantum e Rate attivo.\n"
         "- node.lock-quantum: se true, blocca il quantum durante la sessione evitando scatti o xrun.\n"
         "- rt.prio: priorità real-time del thread JACK (85, allineata a libpipewire-module-rt).\n"
         "- jack.self-connect-mode: controlla l'autoconnessione delle porte (allow, fail-external, "
@@ -236,8 +240,17 @@ DETTAGLI_TECNICI = {
     "preset-streaming-48k": (
         "• Preset Streaming 48 kHz (Zero Ringing):\n"
         "Configura in un clic i parametri coerenti per la catena Strawberry → AGGRO.VirtualSink → BUTT a 48 kHz:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 48000 Hz (audio.rate = 48000, suspend-timeout = 0).\n"
         "- Resampler SPA morbido: resample.quality = 4, resample.window = \"exp\", resample.cutoff = 0.00, n-taps = 0.\n"
-        "- Clock bloccato sulla famiglia nativa Opus/streaming: solo 48000 Hz attivo.\n"
+        "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
+    ),
+    "preset-streaming-44k": (
+        "• Preset Streaming 44.1 kHz (Opus 48k → 44.1k):\n"
+        "Configura in un clic la catena per trasmettere a 44100 Hz (es. Vorbis 96k) partendo da sorgenti Opus a 48 kHz:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 44100 Hz (audio.rate = 44100, suspend-timeout = 0): "
+        "impedisce a BUTT di eseguire il proprio resampler interno.\n"
+        "- Downsampling 48k → 44.1k affidato a PipeWire SPA con filtro morbido anti-ringing: "
+        "resample.disable = false, resample.quality = 3, resample.window = \"blackman\", cutoff = 0.00, n-taps = 0.\n"
         "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
     ),
 }
@@ -399,6 +412,8 @@ def get_priority_driver_value():
 
 
 def get_resample_disable_value():
+    if "var_res_bypass" in globals():
+        return "true" if var_res_bypass.get() else "false"
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r") as f:
@@ -407,18 +422,42 @@ def get_resample_disable_value():
                 return m.group(1)
         except Exception:
             pass
-    if "var_res_bypass" in globals():
-        return "true" if var_res_bypass.get() else "false"
     return "false"
 
-def assicura_parametri_virtual_sink(contenuto, priority_driver, resample_disable="false"):
+
+def get_active_base_rate():
+    if "var_48000" in globals():
+        rates = get_selected_rates()
+        if len(rates) == 1:
+            return rates[0]
+        return "48000" if "48000" in rates else rates[0]
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r") as f:
+                m = re.search(r"default\.clock\.rate\s*=\s*(\d+)", f.read())
+            if m:
+                return m.group(1)
+        except Exception:
+            pass
+    return "48000"
+
+
+def assicura_parametri_virtual_sink(contenuto, priority_driver, resample_disable="false", base_rate="48000"):
     testo = contenuto.replace('object.role            = "output"', 'media.role             = "Production"')
+    if re.search(r"audio\.rate\s*=\s*\d+", testo):
+        testo = re.sub(r"audio\.rate\s*=\s*\d+", f"audio.rate             = {base_rate}", testo)
+    else:
+        testo = testo.replace(
+            "audio.position         = [ FL FR ]",
+            f"audio.position         = [ FL FR ]\n            audio.rate             = {base_rate}",
+        )
+
     if re.search(r"priority\.driver\s*=\s*\d+", testo):
         testo = re.sub(r"priority\.driver\s*=\s*\d+", f"priority.driver        = {priority_driver}", testo)
     else:
         testo = testo.replace(
-            "audio.position         = [ FL FR ]",
-            f"audio.position         = [ FL FR ]\n\n            priority.driver        = {priority_driver}\n            node.passive           = false",
+            f"audio.rate             = {base_rate}",
+            f"audio.rate             = {base_rate}\n\n            priority.driver        = {priority_driver}\n            node.passive           = false",
         )
 
     if re.search(r"resample\.disable\s*=\s*(true|false)", testo):
@@ -437,6 +476,14 @@ def assicura_parametri_virtual_sink(contenuto, priority_driver, resample_disable
             f"resample.disable       = {resample_disable}\n                priority.session       = {priority_driver}",
         )
 
+    if re.search(r"session\.suspend-timeout-seconds\s*=\s*\d+", testo):
+        testo = re.sub(r"session\.suspend-timeout-seconds\s*=\s*\d+", "session.suspend-timeout-seconds = 0", testo)
+    else:
+        testo = testo.replace(
+            f"priority.session       = {priority_driver}",
+            f"priority.session       = {priority_driver}\n                session.suspend-timeout-seconds = 0",
+        )
+
     if re.search(r"node\.passive\s*=\s*(true|false)", testo):
         testo = re.sub(r"node\.passive\s*=\s*(true|false)", "node.passive           = false", testo)
     else:
@@ -448,6 +495,7 @@ def salva_file_virtual_sink(percorso_destinazione):
     os.makedirs(CONFIG_DIR, exist_ok=True)
     prio_val = get_priority_driver_value()
     res_dis_val = get_resample_disable_value()
+    rate_val = get_active_base_rate()
     if os.path.exists(VIRTUAL_SINK_ACTIVE_PATH):
         with open(VIRTUAL_SINK_ACTIVE_PATH, "r") as f:
             contenuto = f.read()
@@ -455,13 +503,12 @@ def salva_file_virtual_sink(percorso_destinazione):
         with open(VIRTUAL_SINK_DISABLED_PATH, "r") as f:
             contenuto = f.read()
     else:
-        contenuto = genera_contenuto_virtual_sink(prio_val, res_dis_val)
+        contenuto = genera_contenuto_virtual_sink(prio_val, res_dis_val, rate_val)
 
-    contenuto = assicura_parametri_virtual_sink(contenuto, prio_val, res_dis_val)
+    contenuto = assicura_parametri_virtual_sink(contenuto, prio_val, res_dis_val, rate_val)
     with open(percorso_destinazione, "w") as f:
         f.write(contenuto)
     sincronizza_regola_wireplumber(percorso_destinazione == VIRTUAL_SINK_ACTIVE_PATH, prio_val)
-
 
 def applica_master_clock_virtual_sink():
     try:
@@ -616,13 +663,8 @@ def scrivi_configurazione():
                 kaiser_lines += f"\n    resample.param.kaiser.stopband-attenuation = {int(ksa_float)}"
 
         rates = get_selected_rates()
-        chosen_base = base_rate_var.get().strip()
-        if chosen_base not in rates:
-            chosen_base = "48000" if "48000" in rates else rates[0]
-            base_rate_var.set(chosen_base)
-
         rates_str = ", ".join(rates)
-        base_rate = chosen_base
+        base_rate = get_active_base_rate()
 
         min_q_int = parse_int_clamped(ent_min_quantum.get(), 1024, 32, 8192)
         q_int_val = parse_int_clamped(ent_quantum.get(), 1024, min_q_int, 8192)
@@ -776,6 +818,7 @@ def reset_quantum():
     ent_max_quantum.insert(0, "4096")
     ent_limit_quantum.delete(0, tk.END)
     ent_limit_quantum.insert(0, "8192")
+    aggiorna_led_stato()
 
 
 def get_selected_rates():
@@ -810,7 +853,6 @@ def applica_preset_streaming_48k():
     var_96000.set(False)
     var_192000.set(False)
     var_384000.set(False)
-    base_rate_var.set("48000")
 
     var_mix_bypass.set(True)
     var_lock_vol_active.set(True)
@@ -822,6 +864,36 @@ def applica_preset_streaming_48k():
 
     aggiorna_led_stato()
     aggiorna_testo_spiegazione("preset-streaming-48k")
+
+
+def applica_preset_streaming_44k():
+    var_res_bypass.set(False)
+    quality_spin.set(3)
+    resample_window_var.set("blackman")
+    resample_cutoff_spin.set("0.00")
+    resample_ntaps_spin.set("0")
+    kaiser_tb_spin.set("0.00")
+    kaiser_sa_spin.set("0")
+
+    var_44100.set(True)
+    var_88200.set(False)
+    var_176400.set(False)
+    var_352800.set(False)
+    var_48000.set(False)
+    var_96000.set(False)
+    var_192000.set(False)
+    var_384000.set(False)
+
+    var_mix_bypass.set(True)
+    var_lock_vol_active.set(True)
+    var_upmix_active.set(False)
+
+    dither_16_var.set("none")
+    dither_24_var.set("none")
+    dither_32_var.set("none")
+
+    aggiorna_led_stato()
+    aggiorna_testo_spiegazione("preset-streaming-44k")
 
 def aggiorna_testo_spiegazione(chiave):
     txt_exp.config(state="normal")
@@ -900,11 +972,6 @@ def aggiorna_led_stato():
     canvas_192000.itemconfig(led_192000, fill="#00FF00" if var_192000.get() else "#555555")
     canvas_384000.itemconfig(led_384000, fill="#00FF00" if var_384000.get() else "#555555")
 
-    rates_attivi = get_selected_rates()
-    base_rate_cb.config(values=rates_attivi)
-    if base_rate_var.get() not in rates_attivi:
-        base_rate_var.set("48000" if "48000" in rates_attivi else rates_attivi[0])
-
     jack_on = var_jack_active.get()
     canvas_jack.itemconfig(led_jack, fill="#00FF00" if jack_on else "#555555")
     canvas_jack_lock.itemconfig(
@@ -914,7 +981,7 @@ def aggiorna_led_stato():
     jack_self_connect_cb.config(state="readonly" if jack_on else "disabled")
 
     q_preview = ent_quantum.get().strip() or "1024"
-    rate_preview = base_rate_var.get() or "48000"
+    rate_preview = get_active_base_rate()
     lbl_jack_preview.config(text=f"Anteprima: node.latency = {q_preview}/{rate_preview}   |   rt.prio = 85")
 
     aggiorna_stato_virtual_sink_ui()
@@ -940,6 +1007,7 @@ def crea_riga_con_led(parent, text, var, command_callback, chiave_tech):
     chk.pack(side="left")
     return cv, led, chk
 
+
 def aggiorna_stato_virtual_sink_ui():
     attivo = is_virtual_sink_active()
     var_vs_active.set(attivo)
@@ -957,10 +1025,13 @@ def aggiorna_stato_virtual_sink_ui():
         canvas_mc_hw.itemconfig(led_mc_hw, fill="#00FF00")
 
     prio_val = get_priority_driver_value()
+    rate_val = get_active_base_rate()
     lbl_vs_params.config(
-        text=f'node.description = "⚓ AGGRO: Virtual Sink"   |   priority.driver = {prio_val}   |   node.passive = false'
+        text=(
+            f'node.description = "⚓ AGGRO: Virtual Sink"   |   audio.rate = {rate_val}   |   '
+            f'priority.driver = {prio_val}   |   suspend-timeout = 0'
+        )
     )
-
 
 # Inizializzazione automatica all'avvio
 inizializza_ambiente()
@@ -1118,12 +1189,22 @@ canvas_up, led_up, chk_upmix = crea_riga_con_led(
     "channelmix.upmix",
 )
 
+f_presets_row = ttk.Frame(tab_spa)
+f_presets_row.pack(anchor="w", padx=10, pady=6)
+
 btn_preset_48k = ttk.Button(
-    tab_spa,
+    f_presets_row,
     text="Applica Preset Streaming 48 kHz (Zero Ringing)",
     command=applica_preset_streaming_48k,
 )
-btn_preset_48k.pack(anchor="w", padx=10, pady=6)
+btn_preset_48k.pack(side="left", padx=(0, 8))
+
+btn_preset_44k = ttk.Button(
+    f_presets_row,
+    text="Applica Preset Streaming 44.1 kHz (Opus 48k → 44.1k)",
+    command=applica_preset_streaming_44k,
+)
+btn_preset_44k.pack(side="left")
 
 # --- TAB 2: CLOCK & FAMIGLIE RATES ---
 tab_clock = ttk.Frame(notebook)
@@ -1164,20 +1245,6 @@ canvas_48000, led_48000, _ = crea_riga_con_led(f_48, "48000 Hz (Nativo Video/Stu
 canvas_96000, led_96000, _ = crea_riga_con_led(f_48, "96000 Hz (x2)", var_96000, None, "default.clock.allowed-rates")
 canvas_192000, led_192000, _ = crea_riga_con_led(f_48, "192000 Hz (x4)", var_192000, None, "default.clock.allowed-rates")
 canvas_384000, led_384000, _ = crea_riga_con_led(f_48, "384000 Hz (x8)", var_384000, None, "default.clock.allowed-rates")
-
-frame_base_rate = ttk.LabelFrame(tab_clock, text="Frequenza Principale di Riposo & JACK (default.clock.rate)")
-frame_base_rate.pack(fill="x", padx=15, pady=8)
-ttk.Label(frame_base_rate, text="Rate Principale (selezionato tra le frequenze attive):", width=48).pack(side="left", padx=10, pady=6)
-base_rate_var = tk.StringVar(value="48000")
-base_rate_cb = ttk.Combobox(
-    frame_base_rate,
-    textvariable=base_rate_var,
-    values=["48000"],
-    state="readonly",
-    width=14,
-)
-base_rate_cb.pack(side="left", padx=5, pady=6)
-base_rate_cb.bind("<<ComboboxSelected>>", lambda e: [aggiorna_led_stato(), aggiorna_testo_spiegazione("default.clock.allowed-rates")])
 
 # --- TAB 3: QUANTUM & BUFFER ---
 tab_quantum = ttk.Frame(notebook)
@@ -1386,7 +1453,7 @@ frame_vs_params = ttk.LabelFrame(tab_vs, text="Parametri Chiave Applicati nel Vi
 frame_vs_params.pack(fill="x", padx=10, pady=5)
 lbl_vs_params = tk.Label(
     frame_vs_params,
-    text='node.description = "⚓ AGGRO: Virtual Sink"   |   priority.driver = 2000   |   node.passive = false',
+    text='node.description = "⚓ AGGRO: Virtual Sink"   |   audio.rate = 48000   |   priority.driver = 2000   |   suspend-timeout = 0',
     font=("Arial", 9),
     anchor="w",
 )
@@ -1506,10 +1573,6 @@ def carica_configurazione_esistente():
             var_96000.set("96000" in attivi)
             var_192000.set("192000" in attivi)
             var_384000.set("384000" in attivi)
-
-        m_base_rate = re.search(r"default\.clock\.rate\s*=\s*(\d+)", testo)
-        if m_base_rate:
-            base_rate_var.set(m_base_rate.group(1))
 
         for key, entry in [
             (r"default\.clock\.quantum\s*=\s*(\d+)", ent_quantum),
