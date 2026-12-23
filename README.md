@@ -1,3 +1,6 @@
+<img width="374" height="374" alt="Logo1" src="https://github.com/user-attachments/assets/9617c614-c0ad-4ebd-b571-d7282e584a2d" />
+
+
 # ⚓ Aggro Fortezza - Audio Control Center (SPA Reale)
 
 **Aggro Fortezza** è un pannello di controllo grafico avanzato (GUI) sviluppato in Python/Tkinter per la gestione granulare e bit-perfect del server audio **PipeWire** e delle regole **WirePlumber** su sistemi Linux (ottimizzato per **Kubuntu 26.04 LTS**).
