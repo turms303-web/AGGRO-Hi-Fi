@@ -237,20 +237,54 @@ DETTAGLI_TECNICI = {
         "ignore-external, fail-all, ignore-all).\n"
         "Nota: i client JACK già avviati (come BUTT) vanno chiusi e riaperti per leggere le modifiche."
     ),
-    "preset-streaming-48k": (
-        "• Preset Streaming 48 kHz (Zero Ringing):\n"
-        "Configura in un clic i parametri coerenti per la catena Strawberry → AGGRO.VirtualSink → BUTT a 48 kHz:\n"
-        "- Clock e Virtual Sink ancorati esclusivamente a 48000 Hz (audio.rate = 48000, suspend-timeout = 0).\n"
-        "- Resampler SPA morbido: resample.quality = 4, resample.window = \"exp\", resample.cutoff = 0.00, n-taps = 0.\n"
+    "preset-tx-96-48k": (
+        "• Preset 96 kbps Transmission — 48 kHz (Opus → Vorbis / AAC nativo):\n"
+        "Profilo ottimizzato per trasmissioni a 96 kbps partendo da sorgenti Opus a 48 kHz:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 48000 Hz (audio.rate = 48000, suspend-timeout = 0): "
+        "sui brani già a 48 kHz (come Opus) PipeWire trasmette in bit-perfect senza attivare il resampler.\n"
+        "- Filtro SPA ultra-morbido anti-ringing (attivo solo su brani con rate diverso, es. 44.1 kHz): "
+        "resample.disable = false, resample.quality = 2, resample.window = \"blackman\", cutoff = 0.00, n-taps = 0.\n"
         "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
     ),
-    "preset-streaming-44k": (
-        "• Preset Streaming 44.1 kHz (Opus 48k → 44.1k):\n"
-        "Configura in un clic la catena per trasmettere a 44100 Hz (es. Vorbis 96k) partendo da sorgenti Opus a 48 kHz:\n"
+    "preset-tx-96-44k": (
+        "• Preset 96 kbps Transmission — 44.1 kHz (MP3 / Sorgenti CD-FLAC 44.1k):\n"
+        "Profilo per trasmissioni a 96 kbps su codec MP3 o da sorgenti native a 44.1 kHz:\n"
         "- Clock e Virtual Sink ancorati esclusivamente a 44100 Hz (audio.rate = 44100, suspend-timeout = 0): "
-        "impedisce a BUTT di eseguire il proprio resampler interno.\n"
-        "- Downsampling 48k → 44.1k affidato a PipeWire SPA con filtro morbido anti-ringing: "
-        "resample.disable = false, resample.quality = 3, resample.window = \"blackman\", cutoff = 0.00, n-taps = 0.\n"
+        "evita che BUTT attivi il proprio resampler interno.\n"
+        "- Filtro SPA allineato anti-ringing: resample.disable = false, resample.quality = 2, "
+        "resample.window = \"blackman\", cutoff = 0.00, n-taps = 0.\n"
+        "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
+    ),
+    "preset-tx-192-48k": (
+        "• Preset 192 kbps Transmission — 48 kHz (Standard Broadcast Vorbis / AAC):\n"
+        "Profilo bilanciato per streaming ad alta qualità a 160–192 kbps a 48 kHz:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 48000 Hz (audio.rate = 48000, suspend-timeout = 0).\n"
+        "- Filtro SPA bilanciato: resample.disable = false, resample.quality = 4, "
+        "resample.window = \"exp\", cutoff = 0.00, n-taps = 0 (buona estensione in alta frequenza senza coda impulsiva).\n"
+        "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
+    ),
+    "preset-tx-192-44k": (
+        "• Preset 192 kbps Transmission — 44.1 kHz (Standard Broadcast MP3 / FLAC):\n"
+        "Profilo bilanciato per streaming a 160–192 kbps su MP3 o sorgenti FLAC/CD a 44.1 kHz:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 44100 Hz (audio.rate = 44100, suspend-timeout = 0).\n"
+        "- Filtro SPA bilanciato: resample.disable = false, resample.quality = 4, "
+        "resample.window = \"exp\", cutoff = 0.00, n-taps = 0.\n"
+        "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
+    ),
+    "preset-tx-320-48k": (
+        "• Preset 320 kbps Transmission — 48 kHz (Master Studio / Trasparenza Massima):\n"
+        "Profilo per trasmissioni fino a 256–320 kbps (Vorbis Q9 / AAC alto bitrate) a 48 kHz:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 48000 Hz (audio.rate = 48000, suspend-timeout = 0).\n"
+        "- Filtro SPA ad alta precisione: resample.disable = false, resample.quality = 8, "
+        "resample.window = \"kaiser\", cutoff = 0.00, n-taps = 0 (massima reiezione fuori banda fino a 20 kHz).\n"
+        "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
+    ),
+    "preset-tx-320-44k": (
+        "• Preset 320 kbps Transmission — 44.1 kHz (MP3 320 CBR / Archivio CD):\n"
+        "Profilo per trasmissioni MP3 320 kbps CBR o sorgenti lossless 44.1 kHz alla massima fedeltà:\n"
+        "- Clock e Virtual Sink ancorati esclusivamente a 44100 Hz (audio.rate = 44100, suspend-timeout = 0).\n"
+        "- Filtro SPA ad alta precisione: resample.disable = false, resample.quality = 8, "
+        "resample.window = \"kaiser\", cutoff = 0.00, n-taps = 0.\n"
         "- Percorso pulito: channelmix.disable = true, lock-volume attivo, upmix disattivo e dither = \"none\"."
     ),
 }
@@ -836,20 +870,21 @@ def get_selected_rates():
     return attivi if attivi else ["48000"]
 
 
-def applica_preset_streaming_48k():
+def applica_preset_tx(rate_hz, quality_val, window_val, chiave_tech, etichetta_stato):
     var_res_bypass.set(False)
-    quality_spin.set(4)
-    resample_window_var.set("exp")
+    quality_spin.set(quality_val)
+    resample_window_var.set(window_val)
     resample_cutoff_spin.set("0.00")
     resample_ntaps_spin.set("0")
     kaiser_tb_spin.set("0.00")
     kaiser_sa_spin.set("0")
 
-    var_44100.set(False)
+    is_48k = str(rate_hz) == "48000"
+    var_44100.set(not is_48k)
     var_88200.set(False)
     var_176400.set(False)
     var_352800.set(False)
-    var_48000.set(True)
+    var_48000.set(is_48k)
     var_96000.set(False)
     var_192000.set(False)
     var_384000.set(False)
@@ -862,38 +897,14 @@ def applica_preset_streaming_48k():
     dither_24_var.set("none")
     dither_32_var.set("none")
 
-    aggiorna_led_stato()
-    aggiorna_testo_spiegazione("preset-streaming-48k")
-
-
-def applica_preset_streaming_44k():
-    var_res_bypass.set(False)
-    quality_spin.set(3)
-    resample_window_var.set("blackman")
-    resample_cutoff_spin.set("0.00")
-    resample_ntaps_spin.set("0")
-    kaiser_tb_spin.set("0.00")
-    kaiser_sa_spin.set("0")
-
-    var_44100.set(True)
-    var_88200.set(False)
-    var_176400.set(False)
-    var_352800.set(False)
-    var_48000.set(False)
-    var_96000.set(False)
-    var_192000.set(False)
-    var_384000.set(False)
-
-    var_mix_bypass.set(True)
-    var_lock_vol_active.set(True)
-    var_upmix_active.set(False)
-
-    dither_16_var.set("none")
-    dither_24_var.set("none")
-    dither_32_var.set("none")
+    if "lbl_tx_active_preset" in globals():
+        lbl_tx_active_preset.config(
+            text=f"Ultimo preset caricato: {etichetta_stato} (ricorda di cliccare 'Salva & Sincronizza Tutto')",
+            fg="#007700",
+        )
 
     aggiorna_led_stato()
-    aggiorna_testo_spiegazione("preset-streaming-44k")
+    aggiorna_testo_spiegazione(chiave_tech)
 
 def aggiorna_testo_spiegazione(chiave):
     txt_exp.config(state="normal")
@@ -1189,22 +1200,81 @@ canvas_up, led_up, chk_upmix = crea_riga_con_led(
     "channelmix.upmix",
 )
 
-f_presets_row = ttk.Frame(tab_spa)
-f_presets_row.pack(anchor="w", padx=10, pady=6)
+# --- TAB 1B: PRESET STREAMING (TX 96 -> 320 KBPS) ---
+tab_tx = ttk.Frame(notebook)
+notebook.add(tab_tx, text="Preset Streaming (TX)")
 
-btn_preset_48k = ttk.Button(
-    f_presets_row,
-    text="Applica Preset Streaming 48 kHz (Zero Ringing)",
-    command=applica_preset_streaming_48k,
+lbl_tx_desc = tk.Label(
+    tab_tx,
+    text="Profili di trasmissione calibrati da 96 kbps a 320 kbps per famiglie 48.0 kHz e 44.1 kHz",
+    font=("Arial", 10, "bold"),
 )
-btn_preset_48k.pack(side="left", padx=(0, 8))
+lbl_tx_desc.pack(anchor="w", padx=10, pady=5)
 
-btn_preset_44k = ttk.Button(
-    f_presets_row,
-    text="Applica Preset Streaming 44.1 kHz (Opus 48k → 44.1k)",
-    command=applica_preset_streaming_44k,
+frame_tx_cols = ttk.Frame(tab_tx)
+frame_tx_cols.pack(fill="x", padx=10, pady=5)
+
+f_tx_48 = ttk.LabelFrame(frame_tx_cols, text="Famiglia 48.0 kHz (Opus / Vorbis / AAC)")
+f_tx_48.pack(side="left", fill="both", expand=True, padx=5)
+
+ttk.Button(
+    f_tx_48,
+    text="96 kbps TX — 48 kHz (Opus → Vorbis / Quality 2, Blackman)",
+    command=lambda: applica_preset_tx(
+        "48000", 2, "blackman", "preset-tx-96-48k", "96 kbps TX — 48 kHz (Quality 2, Blackman)"
+    ),
+).pack(fill="x", padx=10, pady=5)
+
+ttk.Button(
+    f_tx_48,
+    text="192 kbps TX — 48 kHz (Standard Broadcast / Quality 4, Exp)",
+    command=lambda: applica_preset_tx(
+        "48000", 4, "exp", "preset-tx-192-48k", "192 kbps TX — 48 kHz (Quality 4, Exp)"
+    ),
+).pack(fill="x", padx=10, pady=5)
+
+ttk.Button(
+    f_tx_48,
+    text="320 kbps TX — 48 kHz (Master Studio / Quality 8, Kaiser)",
+    command=lambda: applica_preset_tx(
+        "48000", 8, "kaiser", "preset-tx-320-48k", "320 kbps TX — 48 kHz (Quality 8, Kaiser)"
+    ),
+).pack(fill="x", padx=10, pady=5)
+
+f_tx_44 = ttk.LabelFrame(frame_tx_cols, text="Famiglia 44.1 kHz (MP3 / CD-FLAC / AAC)")
+f_tx_44.pack(side="right", fill="both", expand=True, padx=5)
+
+ttk.Button(
+    f_tx_44,
+    text="96 kbps TX — 44.1 kHz (MP3 / CD-FLAC / Quality 2, Blackman)",
+    command=lambda: applica_preset_tx(
+        "44100", 2, "blackman", "preset-tx-96-44k", "96 kbps TX — 44.1 kHz (Quality 2, Blackman)"
+    ),
+).pack(fill="x", padx=10, pady=5)
+
+ttk.Button(
+    f_tx_44,
+    text="192 kbps TX — 44.1 kHz (Standard Broadcast / Quality 4, Exp)",
+    command=lambda: applica_preset_tx(
+        "44100", 4, "exp", "preset-tx-192-44k", "192 kbps TX — 44.1 kHz (Quality 4, Exp)"
+    ),
+).pack(fill="x", padx=10, pady=5)
+
+ttk.Button(
+    f_tx_44,
+    text="320 kbps TX — 44.1 kHz (MP3 320 CBR / Quality 8, Kaiser)",
+    command=lambda: applica_preset_tx(
+        "44100", 8, "kaiser", "preset-tx-320-44k", "320 kbps TX — 44.1 kHz (Quality 8, Kaiser)"
+    ),
+).pack(fill="x", padx=10, pady=5)
+
+lbl_tx_active_preset = tk.Label(
+    tab_tx,
+    text="Seleziona un profilo per configurare automaticamente SPA, Clock, Dither e Virtual Sink.",
+    font=("Arial", 9, "italic"),
+    fg="#444444",
 )
-btn_preset_44k.pack(side="left")
+lbl_tx_active_preset.pack(anchor="w", padx=15, pady=(8, 4))
 
 # --- TAB 2: CLOCK & FAMIGLIE RATES ---
 tab_clock = ttk.Frame(notebook)
