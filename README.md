@@ -1,4 +1,5 @@
-<img width="374" height="374" alt="Logo1" src="https://github.com/user-attachments/assets/8ed220bc-d959-4064-9e8f-64915da1c402" />
+<img width="150" height="150" alt="AGGRO-HI-FI" src="https://github.com/user-attachments/assets/bc0dd6a1-14e3-48d4-ace3-851f7f814898" />
+
 
 
 # ⚓ Aggro Fortezza - Audio Control Center (SPA Reale)
