@@ -300,7 +300,6 @@ def costruisci_blocco_stream_properties(
     lock_vol_val="true",
     upmix_val="false",
     monitor_vol_val="false",
-    d24="none",
 ):
     return f"""stream.properties = {{
     # 2. RESAMPLER NATIVO SPA
@@ -317,9 +316,8 @@ def costruisci_blocco_stream_properties(
     channelmix.mix-lfe           = false
     channelmix.upmix             = {upmix_val}
     monitor.channel-volumes      = {monitor_vol_val}
-    dither.method                = "{d24}"
+    dither.method                = "none"
 }}"""
-
 
 def genera_contenuto_default():
     stream_block = costruisci_blocco_stream_properties()
@@ -388,13 +386,19 @@ def inizializza_ambiente():
 
         contenuto_base = genera_contenuto_default()
         if not os.path.exists(BACKUP_PATH):
+            if os.path.exists(CONFIG_PATH):
+                with open(CONFIG_PATH, "r") as f_src:
+                    contenuto_backup = f_src.read()
+            else:
+                contenuto_backup = contenuto_base
             with open(BACKUP_PATH, "w") as f:
-                f.write(contenuto_base)
+                f.write(contenuto_backup)
 
         if not os.path.exists(INIT_MARKER_PATH):
             if not os.path.exists(CONFIG_PATH):
                 with open(CONFIG_PATH, "w") as f:
                     f.write(contenuto_base)
+
             stream_block = costruisci_blocco_stream_properties()
             if not os.path.exists(CLIENT_LINK_PATH):
                 with open(CLIENT_LINK_PATH, "w") as f:
@@ -477,51 +481,41 @@ def get_active_base_rate():
 
 
 def assicura_parametri_virtual_sink(contenuto, priority_driver, resample_disable="false", base_rate="48000"):
+    if "AGGRO.VirtualSink" not in contenuto or "node.props" not in contenuto:
+        return genera_contenuto_virtual_sink(priority_driver, resample_disable, base_rate)
+
     testo = contenuto.replace('object.role            = "output"', 'media.role             = "Production"')
+
     if re.search(r"audio\.rate\s*=\s*\d+", testo):
         testo = re.sub(r"audio\.rate\s*=\s*\d+", f"audio.rate             = {base_rate}", testo)
     else:
-        testo = testo.replace(
-            "audio.position         = [ FL FR ]",
-            f"audio.position         = [ FL FR ]\n            audio.rate             = {base_rate}",
-        )
+        testo = re.sub(r"(args\s*=\s*\{)", rf"\1\n            audio.rate             = {base_rate}", testo, count=1)
 
     if re.search(r"priority\.driver\s*=\s*\d+", testo):
         testo = re.sub(r"priority\.driver\s*=\s*\d+", f"priority.driver        = {priority_driver}", testo)
     else:
-        testo = testo.replace(
-            f"audio.rate             = {base_rate}",
-            f"audio.rate             = {base_rate}\n\n            priority.driver        = {priority_driver}\n            node.passive           = false",
-        )
+        testo = re.sub(r"(args\s*=\s*\{)", rf"\1\n            priority.driver        = {priority_driver}", testo, count=1)
 
-    if re.search(r"resample\.disable\s*=\s*(true|false)", testo):
-        testo = re.sub(r"resample\.disable\s*=\s*(true|false)", f"resample.disable       = {resample_disable}", testo)
+    if re.search(r"node\.passive\s*=\s*(?:true|false)", testo):
+        testo = re.sub(r"node\.passive\s*=\s*(?:true|false)", "node.passive           = false", testo)
     else:
-        testo = testo.replace(
-            'accessibility.can-mute = true',
-            f'accessibility.can-mute = true\n                resample.disable       = {resample_disable}',
-        )
+        testo = re.sub(r"(args\s*=\s*\{)", r"\1\n            node.passive           = false", testo, count=1)
+
+    if re.search(r"resample\.disable\s*=\s*(?:true|false)", testo):
+        testo = re.sub(r"resample\.disable\s*=\s*(?:true|false)", f"resample.disable       = {resample_disable}", testo)
+    else:
+        testo = re.sub(r"(node\.props\s*=\s*\{)", rf"\1\n                resample.disable                = {resample_disable}", testo, count=1)
 
     if re.search(r"priority\.session\s*=\s*\d+", testo):
         testo = re.sub(r"priority\.session\s*=\s*\d+", f"priority.session       = {priority_driver}", testo)
     else:
-        testo = testo.replace(
-            f"resample.disable       = {resample_disable}",
-            f"resample.disable       = {resample_disable}\n                priority.session       = {priority_driver}",
-        )
+        testo = re.sub(r"(node\.props\s*=\s*\{)", rf"\1\n                priority.session                = {priority_driver}", testo, count=1)
 
     if re.search(r"session\.suspend-timeout-seconds\s*=\s*\d+", testo):
         testo = re.sub(r"session\.suspend-timeout-seconds\s*=\s*\d+", "session.suspend-timeout-seconds = 0", testo)
     else:
-        testo = testo.replace(
-            f"priority.session       = {priority_driver}",
-            f"priority.session       = {priority_driver}\n                session.suspend-timeout-seconds = 0",
-        )
+        testo = re.sub(r"(node\.props\s*=\s*\{)", r"\1\n                session.suspend-timeout-seconds = 0", testo, count=1)
 
-    if re.search(r"node\.passive\s*=\s*(true|false)", testo):
-        testo = re.sub(r"node\.passive\s*=\s*(true|false)", "node.passive           = false", testo)
-    else:
-        testo = re.sub(r"(priority\.driver\s*=\s*\d+)", r"\1\n            node.passive           = false", testo)
     return testo
 
 
@@ -606,7 +600,6 @@ def ripristina_da_backup():
         os.makedirs(CONFIG_DIR, exist_ok=True)
         os.makedirs(CLIENT_DIR, exist_ok=True)
         os.makedirs(PULSE_DIR, exist_ok=True)
-        os.makedirs(JACK_DIR, exist_ok=True)
         backup_trovato = os.path.exists(BACKUP_PATH)
         if backup_trovato:
             with open(BACKUP_PATH, "r") as f:
@@ -617,7 +610,9 @@ def ripristina_da_backup():
         with open(CONFIG_PATH, "w") as f:
             f.write(contenuto)
 
-        stream_block = costruisci_blocco_stream_properties()
+        m_stream = re.search(r"stream\.properties\s*=\s*\{[^{}]*\}", contenuto, re.DOTALL)
+        stream_block = m_stream.group(0) if m_stream else costruisci_blocco_stream_properties()
+
         with open(CLIENT_LINK_PATH, "w") as fc:
             fc.write(genera_contenuto_client(stream_block))
 
@@ -634,19 +629,29 @@ def ripristina_da_backup():
         with open(PULSE_LINK_PATH, "w") as fp:
             fp.write(genera_contenuto_pulse(q_ripr, min_ripr, max_ripr, stream_block, base_rate=r_ripr))
 
-        with open(JACK_CONFIG_PATH, "w") as fj:
-            fj.write(genera_contenuto_jack(q_val=q_ripr, base_rate=r_ripr, lock_quantum=True, self_connect="allow"))
+        if var_jack_active.get():
+            os.makedirs(JACK_DIR, exist_ok=True)
+            with open(JACK_CONFIG_PATH, "w") as fj:
+                fj.write(
+                    genera_contenuto_jack(
+                        q_val=q_ripr,
+                        base_rate=r_ripr,
+                        lock_quantum=var_jack_lock_quantum.get(),
+                        self_connect=jack_self_connect_var.get() or "allow",
+                    )
+                )
+        else:
+            rimuovi_se_esiste(JACK_CONFIG_PATH)
 
         carica_configurazione_esistente()
         applica_master_clock_virtual_sink()
         aggiorna_led_stato()
         if backup_trovato:
-            messagebox.showinfo("Ripristino", "Configurazioni Server, Client, Pulse e JACK ripristinate dal backup!")
+            messagebox.showinfo("Ripristino", "Configurazioni ripristinate dal backup e sincronizzate!")
         else:
-            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerati file puliti Server, Client, Pulse e JACK.")
+            messagebox.showwarning("Avviso", "Backup non trovato. Rigenerati file puliti di default.")
     except Exception as e:
         messagebox.showerror("Errore", f"Impossibile ripristinare il file:\n{e}")
-
 
 def rimuovi_configurazione():
     if not messagebox.askyesno(
@@ -740,7 +745,6 @@ def scrivi_configurazione():
             lock_vol_val=lock_vol_val,
             upmix_val=upmix_val,
             monitor_vol_val=monitor_vol_val,
-            d24=d24,
         )
 
         config_content = f"""# --- 🧬 ⚓ AGGRO DIGITAL: CONFIGURAZIONE SERVER PIPEWIRE (PULITA) ---
@@ -994,6 +998,13 @@ def aggiorna_led_stato():
     q_preview = ent_quantum.get().strip() or "1024"
     rate_preview = get_active_base_rate()
     lbl_jack_preview.config(text=f"Anteprima: node.latency = {q_preview}/{rate_preview}   |   rt.prio = 85")
+
+    if "lbl_active_clock_rate" in globals():
+        rates_attivi = get_selected_rates()
+        nota_multi = " (priorità predefinita su selezione multipla)" if len(rates_attivi) > 1 else " (frequenza singola ancorata)"
+        lbl_active_clock_rate.config(
+            text=f"Frequenza Master attiva (default.clock.rate): {rate_preview} Hz{nota_multi}"
+        )
 
     aggiorna_stato_virtual_sink_ui()
     aggiorna_stato_files_ui()
@@ -1315,6 +1326,14 @@ canvas_48000, led_48000, _ = crea_riga_con_led(f_48, "48000 Hz (Nativo Video/Stu
 canvas_96000, led_96000, _ = crea_riga_con_led(f_48, "96000 Hz (x2)", var_96000, None, "default.clock.allowed-rates")
 canvas_192000, led_192000, _ = crea_riga_con_led(f_48, "192000 Hz (x4)", var_192000, None, "default.clock.allowed-rates")
 canvas_384000, led_384000, _ = crea_riga_con_led(f_48, "384000 Hz (x8)", var_384000, None, "default.clock.allowed-rates")
+
+lbl_active_clock_rate = tk.Label(
+    tab_clock,
+    text="Frequenza Master attiva (default.clock.rate): 48000 Hz",
+    font=("Arial", 9, "bold"),
+    fg="#007700",
+)
+lbl_active_clock_rate.pack(anchor="w", padx=15, pady=(8, 4))
 
 # --- TAB 3: QUANTUM & BUFFER ---
 tab_quantum = ttk.Frame(notebook)
@@ -1671,21 +1690,25 @@ def carica_configurazione_esistente():
         if m_up:
             var_upmix_active.set(m_up.group(1) == "true")
 
-        m_d16 = re.search(r'audio\.format\s*=\s*"S16LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
-        if m_d16 and m_d16.group(1) in dither_choices:
-            dither_16_var.set(m_d16.group(1))
+        def estrai_dither_formato(formato):
+            pattern = (
+                rf'matches\s*=\s*\[\s*\{{[^{{}}]*audio\.format\s*=\s*"{formato}"[^{{}}]*\}}\s*\]\s*'
+                rf'actions\s*=\s*\{{\s*update-props\s*=\s*\{{[^{{}}]*dither\.method\s*=\s*"([^"]+)"'
+            )
+            m = re.search(pattern, testo)
+            return m.group(1) if m else None
 
-        m_d24 = re.search(r'audio\.format\s*=\s*"S24LE".*?dither\.method\s*=\s*"([^"]+)"', testo, re.DOTALL)
-        if m_d24 and m_d24.group(1) in dither_choices:
-            dither_24_var.set(m_d24.group(1))
+        val_d16 = estrai_dither_formato("S16LE")
+        if val_d16 in dither_choices:
+            dither_16_var.set(val_d16)
 
-        m_d32 = re.search(
-            r'audio\.format\s*=\s*"S32LE".*?dither\.method\s*=\s*"([^"]+)"',
-            testo,
-            re.DOTALL,
-        )
-        if m_d32 and m_d32.group(1) in dither_choices:
-            dither_32_var.set(m_d32.group(1))
+        val_d24 = estrai_dither_formato("S24LE")
+        if val_d24 in dither_choices:
+            dither_24_var.set(val_d24)
+
+        val_d32 = estrai_dither_formato("S32LE")
+        if val_d32 in dither_choices:
+            dither_32_var.set(val_d32)
 
         if os.path.exists(JACK_CONFIG_PATH):
             var_jack_active.set(True)
