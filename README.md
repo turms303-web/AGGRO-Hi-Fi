@@ -3,6 +3,11 @@
 
 # ⚓ Aggro Fortezza - Audio Control Center (SPA Reale)
 
+![OS](https://img.shields.io/badge/OS-Linux%20%7C%20PipeWire-E95420?style=flat-square&logo=linux&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
+![Audio](https://img.shields.io/badge/Audio-Bit--Perfect%20SPA-2ea44f?style=flat-square)
+
 **Aggro Fortezza** è un pannello di controllo grafico avanzato (GUI) sviluppato in Python/Tkinter per la gestione granulare e bit-perfect del server audio **PipeWire** e delle regole **WirePlumber** su sistemi Linux (ottimizzato per **Kubuntu 26.04 LTS**).
 
 Il progetto utilizza esclusivamente **parametri reali e nativi supportati dal motore SPA (Simple Plugin API) di PipeWire**, offrendo un'interfaccia intuitiva per configurare il filtro FIR di ricampionamento, i profili di trasmissione streaming (TX), i clock hardware, il buffering, i client JACK, il dithering e i sink virtuali, mantenendo sincronizzati automaticamente i file dedicati per Server, Client, PulseAudio, JACK e WirePlumber.
